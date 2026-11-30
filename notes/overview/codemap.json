@@ -1,0 +1,540 @@
+{
+  "title": "cooling-with-tn — architecture",
+  "subtitle": "Built from a scan of code/cooling_tn/, code/simulations/ and pyproject.toml",
+  "summary": "Python package cooling_tn for tensor-network simulation of randomized meter-qubit cooling. Physics definitions (merged d = 4 site, system Hamiltonians, random protocol parameters) feed two simulators: an exact dense one for validation at small N (complete) and the MPS trajectory protocol (configuration only; the TEBD loop is still a stub). Reference quantities come from ED and DMRG. Tests check the known limits of papers 1 and 2.",
+  "mode": "architecture",
+  "meta": [
+    "Python 3 + numpy/scipy",
+    "TeNPy 1.1.1",
+    "pixi",
+    "pytest"
+  ],
+  "layers": [
+    {
+      "key": "physics",
+      "label": "Physics definitions",
+      "color": "#2563eb"
+    },
+    {
+      "key": "sim",
+      "label": "Simulators",
+      "color": "#7c3aed"
+    },
+    {
+      "key": "check",
+      "label": "Reference & validation",
+      "color": "#b45309"
+    },
+    {
+      "key": "results",
+      "label": "Results",
+      "color": "#047857"
+    },
+    {
+      "key": "external",
+      "label": "External",
+      "color": "#475569"
+    }
+  ],
+  "clusters": [
+    {
+      "key": "defs",
+      "label": "Physics definitions",
+      "row": 0
+    },
+    {
+      "key": "engines",
+      "label": "Simulators",
+      "row": 0
+    },
+    {
+      "key": "validation",
+      "label": "Reference & validation",
+      "row": 1
+    },
+    {
+      "key": "firstres",
+      "label": "First results",
+      "row": 1
+    },
+    {
+      "key": "ext",
+      "label": "External",
+      "row": 2
+    }
+  ],
+  "nodes": [
+    {
+      "id": "sites",
+      "label": "Merged site d=4",
+      "hint": "sites.py",
+      "layer": "physics",
+      "cluster": "defs",
+      "description": "One system qubit and its meter qubit merged into one site; local basis |s>_sys (x) |m>_meter in kron order. Defines Pauli operators, the on-site meter Hamiltonian and the two Kraus operators of the meter reset, and the tenpy MergedSite.",
+      "decisions": [
+        "Merging keeps a nearest-neighbour H_S nearest-neighbour: all meter terms are on-site, so TEBD applies.",
+        "Basis order fixed here only; exact.py uses the same order (tested).",
+        "No conserved charges: random coupling directions break all symmetries."
+      ],
+      "files": [
+        "code/cooling_tn/sites.py:91",
+        "code/cooling_tn/sites.py:71",
+        "code/cooling_tn/sites.py:66"
+      ],
+      "data": [
+        "MergedSite",
+        "RESET_KEEP / RESET_FLIP",
+        "onsite_meter_hamiltonian"
+      ]
+    },
+    {
+      "id": "models",
+      "label": "Hamiltonians H_S",
+      "hint": "models.py",
+      "layer": "physics",
+      "cluster": "defs",
+      "description": "System Hamiltonians defined once as Pauli-term lists (TFIM, Heisenberg/XXZ/XY, single qubit) and turned into tenpy models on qubit sites (DMRG) or merged sites (protocol).",
+      "decisions": [
+        "Pauli matrices, OBC, units of J, as in papers 1 and 2.",
+        "One definition shared by the dense and the tenpy backends.",
+        "Nearest-neighbour terms only for now (NNN models need swap gates or TDVP)."
+      ],
+      "files": [
+        "code/cooling_tn/models.py:49",
+        "code/cooling_tn/models.py:79",
+        "code/cooling_tn/models.py:92",
+        "code/cooling_tn/models.py:129"
+      ],
+      "data": [
+        "SpinHamiltonian",
+        "QubitChainModel",
+        "MergedChainModel"
+      ]
+    },
+    {
+      "id": "sampling",
+      "label": "Random parameters",
+      "hint": "sampling.py",
+      "layer": "physics",
+      "cluster": "defs",
+      "description": "Meter splittings omega_M > 0 (uniform or half-Gaussian), coupling ensembles of paper 1 (isotropic, (gamma/2) n.sigma tau_x) and paper 2 (fixed weights, gamma w_a sigma_a tau_a), deterministic sphere quadrature, seeded generators per trajectory.",
+      "decisions": [
+        "Coupling written as a 3x3 matrix K: H_SM = sum K_ab sigma_a tau_b covers both papers.",
+        "gamma keeps each paper's convention (factor 2 difference).",
+        "All randomness through explicit numpy Generators (SeedSequence.spawn)."
+      ],
+      "files": [
+        "code/cooling_tn/sampling.py:87",
+        "code/cooling_tn/sampling.py:120",
+        "code/cooling_tn/sampling.py:50"
+      ],
+      "data": [
+        "SamplingConfig",
+        "omega_M",
+        "K"
+      ]
+    },
+    {
+      "id": "exact",
+      "label": "Dense simulator",
+      "hint": "exact.py",
+      "layer": "sim",
+      "cluster": "engines",
+      "description": "Exact dense simulation on the merged register (4^N): collision Hamiltonian, propagation, Born-rule measure-and-reset, exact reset channel, system channel, averaged map over sampled parameters and its fixed point.",
+      "decisions": [
+        "For validation at small N only (pure states N <= 6, propagators N <= 3).",
+        "One eigendecomposition serves all interaction times in the averaged map."
+      ],
+      "files": [
+        "code/cooling_tn/exact.py:84",
+        "code/cooling_tn/exact.py:214",
+        "code/cooling_tn/exact.py:314",
+        "code/cooling_tn/exact.py:336"
+      ],
+      "data": [
+        "state vectors 4^N",
+        "Liouville matrices"
+      ]
+    },
+    {
+      "id": "qubit",
+      "label": "Qubit exact results",
+      "hint": "exact.py",
+      "layer": "sim",
+      "cluster": "engines",
+      "description": "Single-qubit results of paper 1: exact XX transition probabilities (Eqs. C37-C39), stationary energy H/(C+H) (Eqs. 17-18), cooling limit gamma/(pi J(gamma t_M)) (Eq. 20), isotropic limit (Eq. C84), estimate (Eq. 10), weak-coupling rate (Eq. 31), and the exact stationary energy of the averaged map.",
+      "decisions": [
+        "Asymptotic formulas are tested against exact quadratures with stated tolerances."
+      ],
+      "files": [
+        "code/cooling_tn/exact.py:365",
+        "code/cooling_tn/exact.py:405",
+        "code/cooling_tn/exact.py:435"
+      ],
+      "data": [
+        "C(omega_M), H(omega_M)",
+        "E_S(rho_inf)"
+      ]
+    },
+    {
+      "id": "protocol",
+      "label": "MPS protocol",
+      "hint": "protocol.py (stub)",
+      "layer": "sim",
+      "cluster": "engines",
+      "description": "Stochastic trajectories with MPS on merged sites: configuration (ProtocolConfig) and initial product state are implemented; the TEBD loop run_trajectory is a documented stub.",
+      "decisions": [
+        "Pure-state trajectories; reset unravelled as measure tau_z and apply tau_x if up (on-site).",
+        "Must reproduce the dense simulator for N <= 6 before use (tests h)."
+      ],
+      "files": [
+        "code/cooling_tn/protocol.py:44",
+        "code/cooling_tn/protocol.py:75"
+      ],
+      "data": [
+        "ProtocolConfig",
+        "MPS"
+      ]
+    },
+    {
+      "id": "reference",
+      "label": "Reference E0, gap",
+      "hint": "reference.py",
+      "layer": "check",
+      "cluster": "validation",
+      "description": "Ground-state energy, spectral gap above the ground-state manifold and spectral norm ||H_S||, from exact diagonalization (dense or Lanczos) and from DMRG (tenpy, qubit sites).",
+      "decisions": [
+        "ED and DMRG share only the Hamiltonian definition, so their agreement checks both backends.",
+        "DMRG starts from a product state along a generic direction, to leave symmetry sectors."
+      ],
+      "files": [
+        "code/cooling_tn/reference.py:32",
+        "code/cooling_tn/reference.py:90",
+        "code/cooling_tn/reference.py:129"
+      ],
+      "data": [
+        "E0",
+        "Delta_sp",
+        "||H_S||"
+      ]
+    },
+    {
+      "id": "tests",
+      "label": "Limit tests",
+      "hint": "test_limits.py",
+      "layer": "check",
+      "cluster": "validation",
+      "description": "Checks (a)-(i): site conventions, sampling, gamma = 0 conservation, reset unravelling, single-qubit exact solution and limits, the gap quoted in paper 1, DMRG vs ED, fidelity bound. Tests needing the TEBD engine are skipped as TODO.",
+      "decisions": [
+        "Tolerances stated with their reason in every docstring."
+      ],
+      "files": [
+        "code/cooling_tn/tests/test_limits.py"
+      ],
+      "data": [
+        "27 passing, 4 skipped (TODO)"
+      ]
+    },
+    {
+      "id": "nb01",
+      "label": "Notebook 01",
+      "hint": "single qubit, Fig. 2",
+      "layer": "results",
+      "cluster": "firstres",
+      "description": "Reproduces Fig. 2 of paper 1 (single-qubit stationary energy versus gamma and t_M) with the dense simulator, after checking one collision against the exact solution; quadrature convergence reported; point-by-point comparison with the digitized published curves (agreement only with gamma -> gamma/2 where gamma matters).",
+      "decisions": [
+        "Deterministic quadrature instead of sampling, with refinement checks."
+      ],
+      "files": [
+        "code/simulations/01_single_qubit_exact.ipynb"
+      ],
+      "data": [
+        "E_S(rho_inf) on cuts and on a coarse map"
+      ]
+    },
+    {
+      "id": "tenpy",
+      "label": "TeNPy + pixi env",
+      "hint": "pyproject.toml",
+      "layer": "external",
+      "cluster": "ext",
+      "description": "TeNPy 1.1.1 (sites, CouplingMPOModel, MPS, DMRG, later TEBD), numpy, scipy; environment pinned with pixi.",
+      "decisions": [
+        "Environment locked in pixi.lock for linux-64 and osx-arm64."
+      ],
+      "files": [
+        "pyproject.toml",
+        "pixi.lock"
+      ],
+      "data": [
+        "physics-tenpy",
+        "numpy",
+        "scipy"
+      ]
+    },
+    {
+      "id": "papers",
+      "label": "Source papers",
+      "hint": "Papers/",
+      "layer": "external",
+      "cluster": "ext",
+      "description": "Paper 1 (protocol, single-qubit theory, many-body examples, Figs. 2, 5, 6, 7) and paper 2 (edge meters, fixed couplings, comparison with annealing and QITP, Fig. 4).",
+      "decisions": [
+        "Every test and formula cites its equation or figure."
+      ],
+      "files": [
+        "Papers/Proof_of_principle__Measurement_induced_cooling_of_a_Qubit-7.pdf",
+        "Papers/Stochastic_cooling_dynamics__Static___Time_dependent_Hamiltonians-12.pdf"
+      ],
+      "data": [
+        "equations",
+        "figures to reproduce"
+      ]
+    }
+  ],
+  "edges": [
+    [
+      "sites",
+      "models",
+      "MergedSite"
+    ],
+    [
+      "sites",
+      "exact",
+      "basis order, reset Kraus ops"
+    ],
+    [
+      "sites",
+      "protocol",
+      "Reset ops, initial label"
+    ],
+    [
+      "models",
+      "exact",
+      "H_S as sparse matrix"
+    ],
+    [
+      "models",
+      "reference",
+      "H_S"
+    ],
+    [
+      "models",
+      "protocol",
+      "MergedChainModel"
+    ],
+    [
+      "sampling",
+      "exact",
+      "omega_M, K"
+    ],
+    [
+      "sampling",
+      "protocol",
+      "draw_reset"
+    ],
+    [
+      "exact",
+      "qubit",
+      "averaged map, fixed point"
+    ],
+    [
+      "exact",
+      "tests",
+      "validated by"
+    ],
+    [
+      "qubit",
+      "tests",
+      "validated by"
+    ],
+    [
+      "reference",
+      "tests",
+      "validated by"
+    ],
+    [
+      "exact",
+      "protocol",
+      "validation target (tests h)"
+    ],
+    [
+      "qubit",
+      "nb01",
+      "stationary energies"
+    ],
+    [
+      "tenpy",
+      "models",
+      "CouplingMPOModel"
+    ],
+    [
+      "tenpy",
+      "reference",
+      "DMRG"
+    ],
+    [
+      "tenpy",
+      "protocol",
+      "MPS, TEBD (planned)"
+    ],
+    [
+      "papers",
+      "tests",
+      "limits, equations"
+    ],
+    [
+      "papers",
+      "nb01",
+      "Fig. 2"
+    ]
+  ],
+  "flows": [
+    {
+      "id": "collision",
+      "label": "One collision (dense)",
+      "title": "One collision in the dense simulator",
+      "nodes": [
+        "sampling",
+        "sites",
+        "models",
+        "exact",
+        "tests"
+      ],
+      "steps": [
+        "draw_reset draws omega_M > 0 and the coupling matrix K for every meter.",
+        "sites fixes the merged basis and the meter operators; models gives H_S (x) 1_M.",
+        "exact builds H_tot, propagates for t_M, and resets the meters (Born rule or exact channel).",
+        "tests compare with the exact single-qubit solution and check that the trajectory average equals the channel."
+      ],
+      "decisions": [
+        "The same unravelling will be used by the MPS engine, so the dense version is its reference."
+      ]
+    },
+    {
+      "id": "trajectory",
+      "label": "MPS trajectory (planned)",
+      "title": "One stochastic MPS trajectory (TEBD loop not written yet)",
+      "nodes": [
+        "models",
+        "sampling",
+        "sites",
+        "protocol",
+        "reference"
+      ],
+      "steps": [
+        "Start from the product MPS with system up and meters down on merged sites.",
+        "At every reset draw omega_M and K, add the on-site meter terms, evolve with TEBD for t_M.",
+        "Measure-and-reset each meter with ResetKeep / ResetFlip; record energy and diagnostics.",
+        "Excess energy and fidelity use E0 and the ground state from reference (DMRG)."
+      ],
+      "decisions": [
+        "Validate against exact.py for N <= 6 before any scaling run."
+      ]
+    },
+    {
+      "id": "fig2",
+      "label": "Paper 1, Fig. 2",
+      "title": "Single-qubit stationary energy",
+      "nodes": [
+        "papers",
+        "qubit",
+        "exact",
+        "nb01"
+      ],
+      "steps": [
+        "Exact 4x4 propagators for every (direction, omega_M) quadrature node.",
+        "Weighted average of the system channels gives the averaged map; its fixed point gives rho_inf.",
+        "E_S(rho_inf) versus gamma and t_M, compared with the estimate Eq. (10)."
+      ],
+      "decisions": [
+        "Quadrature nodes in theta grow with gamma t_M (Rabi oscillations)."
+      ]
+    }
+  ],
+  "matrices": [
+    {
+      "title": "Checks in test_limits.py",
+      "headers": [
+        "Check",
+        "What",
+        "Source",
+        "Status"
+      ],
+      "rows": [
+        [
+          "a",
+          "site operators, basis order, tenpy model = dense",
+          "conventions",
+          "pass"
+        ],
+        [
+          "b",
+          "omega_M > 0, seeds, sphere moments",
+          "paper 1 Sec. II C",
+          "pass"
+        ],
+        [
+          "c",
+          "gamma = 0 conserves <H_S>",
+          "exact",
+          "pass"
+        ],
+        [
+          "d",
+          "reset unravelling = channel",
+          "paper 2 Eq. 6",
+          "pass"
+        ],
+        [
+          "e",
+          "qubit probabilities, Eq. 20, Eq. 31",
+          "paper 1 App. C",
+          "pass"
+        ],
+        [
+          "f",
+          "gap 2.134 J, DMRG = ED",
+          "paper 1 Fig. 5",
+          "pass"
+        ],
+        [
+          "g",
+          "fidelity bound",
+          "paper 1 Eq. 26",
+          "pass"
+        ],
+        [
+          "h",
+          "TEBD = dense, averages",
+          "-",
+          "TODO"
+        ],
+        [
+          "i",
+          "paper 1 Fig. 5, paper 2 Fig. 4b",
+          "papers",
+          "TODO"
+        ]
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "kind": "ok",
+      "text": "27 tests pass; 4 TODO tests are skipped until the TEBD engine exists."
+    },
+    {
+      "kind": "warn",
+      "text": "protocol.run_trajectory is a stub: no MPS result yet."
+    },
+    {
+      "kind": "info",
+      "text": "gamma differs by a factor 2 between paper 1 ((gamma/2) A tau_x) and paper 2 (gamma sum w_a sigma_a tau_a)."
+    },
+    {
+      "kind": "warn",
+      "text": "Paper 1, Fig. 2b is matched only with gamma -> gamma/2 (notebook 01, Section 5): unresolved factor 2 in the published numerics or conventions."
+    }
+  ]
+}

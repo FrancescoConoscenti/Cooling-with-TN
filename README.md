@@ -1,0 +1,54 @@
+# Cooling with tensor networks
+
+Randomized meter-qubit cooling (Langbehn, Mouloudakis *et al.*, arXiv:2506.11964) prepares
+the ground state of a many-body system without knowledge of its spectrum: each system qubit
+is coupled weakly, for a time t_M, to a fresh "meter" qubit in its ground state, with a
+random meter splitting omega_M > 0 and a random coupling direction, and the meters are reset
+after every interaction. The source papers demonstrate the protocol with exact simulations
+of up to N = 6 qubits. This project builds a tensor-network (MPS) simulator of the protocol,
+with system qubit and meter merged into one site of dimension 4, to find how the cooling
+time grows with system size (N = 20-100 in 1D, later 2D) and how it depends on the
+coupling strength, the interaction time, the splitting distribution, frustration and
+lattice geometry.
+
+The project overview, with the physics, the methods, the status, the open uncertainties and
+an interactive code map, is `overview.html` (generated, not committed; build it as described
+in `AGENTS.md`, "Updating the overview").
+
+## Setup
+
+Requires [pixi](https://pixi.sh). From the project root:
+
+```bash
+pixi install
+```
+
+The environment (Python, numpy, scipy, matplotlib, h5py, pyyaml, pytest, jupyterlab,
+TeNPy) is pinned in `pixi.lock` for linux-64 and osx-arm64; add another platform with
+`pixi workspace platform add <platform>`.
+
+## Usage
+
+```bash
+pixi run test   # tests of known limits (code/cooling_tn/tests/test_limits.py)
+pixi run lab    # JupyterLab on the first-results notebooks in code/simulations/
+```
+
+Package `cooling_tn` (in `code/cooling_tn/`):
+
+| module | content |
+|---|---|
+| `sites.py` | merged system+meter site (d = 4), local operators, reset Kraus operators |
+| `models.py` | system Hamiltonians as Pauli-term lists; tenpy models on qubit or merged sites |
+| `sampling.py` | meter splittings, coupling ensembles of papers 1 and 2, seeded generators |
+| `exact.py` | dense simulator for validation and exact single-qubit results |
+| `reference.py` | E0, spectral gap and spectral norm from ED and DMRG |
+| `protocol.py` | MPS trajectory protocol: configuration (TEBD loop not written yet) |
+
+## Results log
+
+For each result: the exact command and the data folder it came from.
+
+| result | command | data |
+|---|---|---|
+| Paper 1, Fig. 2: single-qubit steady state vs gamma and t_M (structure reproduced; published Fig. 2b matched only with gamma -> gamma/2, see notebook Section 5), with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01_single_qubit_exact.ipynb` | none (deterministic, stored in the notebook outputs) |

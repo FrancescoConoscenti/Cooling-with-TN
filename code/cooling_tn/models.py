@@ -1,0 +1,151 @@
+"""System Hamiltonians H_S, each defined once as a sum of Pauli strings.
+
+Conventions (paper 1: Langbehn, Mouloudakis et al., arXiv:2506.11964; paper 2:
+Mouloudakis, Langbehn et al., "Cooling to the Answer"):
+
+- Pauli matrices sigma_a, not spin-1/2 operators. Energies in units of J, hbar = 1.
+- Open boundary conditions.
+- Heisenberg chain (paper 1, Eq. 22):  H = sum_i sum_a J_a sigma_a,i sigma_a,i+1,
+  with XXZ = (J, J, lambda J) and XY = (J, alpha J, 0).
+- Transverse-field Ising chain (paper 1, Eq. 27 with J_NNN = 0; paper 2, Fig. 4):
+  H = g sum_i sigma_z,i - J sum_i sigma_x,i sigma_x,i+1.
+- Single qubit (paper 1, Eq. 11): H = (omega_S / 2) sigma_z.
+
+A ``SpinHamiltonian`` is a backend-independent list of terms. It is turned into
+sparse matrices in ``exact.py`` and into tenpy models here, on plain qubit sites
+(``SpinHalfSite``, for DMRG references) or on merged d = 4 sites (``MergedSite``,
+for the cooling protocol). All backends therefore share one definition.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from tenpy.models.model import CouplingMPOModel, NearestNeighborModel
+from tenpy.networks.site import SpinHalfSite
+
+from .sites import SYSTEM_OP_NAMES, MergedSite
+
+
+@dataclass(frozen=True)
+class PauliTerm:
+    """coef * prod_k sigma_{pauli_k} on site_k; ``ops = ((site, 'X'|'Y'|'Z'), ...)``."""
+
+    coef: float
+    ops: tuple[tuple[int, str], ...]
+
+    def __post_init__(self) -> None:
+        sites = [s for s, _ in self.ops]
+        if len(sites) not in (1, 2):
+            raise ValueError(f"only one- and two-site terms are supported, got {self.ops}")
+        if len(set(sites)) != len(sites):
+            raise ValueError(f"repeated site in term {self.ops}")
+        for _, p in self.ops:
+            if p not in SYSTEM_OP_NAMES:
+                raise ValueError(f"unknown Pauli '{p}' in term {self.ops}")
+
+
+@dataclass(frozen=True)
+class SpinHamiltonian:
+    """H_S = sum of ``terms`` on ``N`` system qubits (sites 0 .. N-1)."""
+
+    name: str
+    N: int
+    terms: tuple[PauliTerm, ...]
+
+    def __post_init__(self) -> None:
+        if self.N < 1:
+            raise ValueError(f"N must be positive, got {self.N}")
+        for t in self.terms:
+            for s, _ in t.ops:
+                if not 0 <= s < self.N:
+                    raise ValueError(f"site {s} outside chain of length {self.N}")
+
+    def scaled(self, factor: float) -> SpinHamiltonian:
+        """Return factor * H (e.g. -H to find the top of the spectrum with DMRG)."""
+        return SpinHamiltonian(
+            f"{factor}*{self.name}", self.N, tuple(PauliTerm(factor * t.coef, t.ops) for t in self.terms)
+        )
+
+    def is_nearest_neighbour(self) -> bool:
+        return all(len(t.ops) == 1 or abs(t.ops[0][0] - t.ops[1][0]) == 1 for t in self.terms)
+
+
+def single_qubit(omega_S: float) -> SpinHamiltonian:
+    """H = (omega_S / 2) sigma_z (paper 1, Eq. 11); |omega_S| is the gap."""
+    return SpinHamiltonian(f"qubit(omega_S={omega_S})", 1, (PauliTerm(0.5 * omega_S, ((0, "Z"),)),))
+
+
+def heisenberg_chain(N: int, Jx: float, Jy: float, Jz: float) -> SpinHamiltonian:
+    """H = sum_i [Jx X_i X_{i+1} + Jy Y_i Y_{i+1} + Jz Z_i Z_{i+1}], OBC (paper 1, Eq. 22).
+
+    J_a > 0 is antiferromagnetic. XXZ: (J, J, lambda J); XY: (J, alpha J, 0).
+    """
+    terms = []
+    for i in range(N - 1):
+        for p, Ja in zip("XYZ", (Jx, Jy, Jz)):
+            if Ja != 0:
+                terms.append(PauliTerm(Ja, ((i, p), (i + 1, p))))
+    return SpinHamiltonian(f"heisenberg(N={N},J=({Jx},{Jy},{Jz}))", N, tuple(terms))
+
+
+def tfim_chain(N: int, J: float, g: float) -> SpinHamiltonian:
+    """H = g sum_i Z_i - J sum_i X_i X_{i+1}, OBC (paper 1, Eq. 27 at J_NNN = 0; paper 2, Fig. 4)."""
+    terms = [PauliTerm(g, ((i, "Z"),)) for i in range(N) if g != 0]
+    terms += [PauliTerm(-J, ((i, "X"), (i + 1, "X"))) for i in range(N - 1) if J != 0]
+    return SpinHamiltonian(f"tfim(N={N},J={J},g={g})", N, tuple(terms))
+
+
+class _PauliTermChainModel(CouplingMPOModel, NearestNeighborModel):
+    """tenpy chain model built from the ``SpinHamiltonian`` in model_params['hamiltonian'].
+
+    Only nearest-neighbour terms (TEBD needs ``NearestNeighborModel``). Next-nearest
+    neighbour models (ANNNI, Majumdar-Ghosh, J1-J2) need swap gates or MPO-based TDVP
+    and are not implemented yet.
+    """
+
+    def init_terms(self, model_params) -> None:
+        H: SpinHamiltonian = model_params["hamiltonian"]
+        if H.N != self.lat.N_sites:
+            raise ValueError(f"Hamiltonian has N={H.N}, lattice has {self.lat.N_sites} sites")
+        if not H.is_nearest_neighbour():
+            raise NotImplementedError("tenpy backend supports nearest-neighbour terms only")
+        for t in H.terms:
+            if len(t.ops) == 1:
+                (i, p), = t.ops
+                self.add_onsite_term(t.coef, i, SYSTEM_OP_NAMES[p])
+            else:
+                (i, p), (j, q) = sorted(t.ops)
+                self.add_coupling_term(t.coef, i, j, SYSTEM_OP_NAMES[p], SYSTEM_OP_NAMES[q])
+
+
+class QubitChainModel(_PauliTermChainModel):
+    """H_S on plain qubit sites (d = 2), used for DMRG reference quantities."""
+
+    def init_sites(self, model_params):
+        return SpinHalfSite(conserve=None)
+
+
+class MergedChainModel(_PauliTermChainModel):
+    """H_S (x) 1_meters on merged system+meter sites (d = 4), used by the cooling protocol.
+
+    The meter terms (splitting and coupling) are on-site and redrawn at every reset; they
+    are added by the protocol, not here.
+    """
+
+    def init_sites(self, model_params):
+        return MergedSite()
+
+
+def _chain_params(H: SpinHamiltonian) -> dict:
+    return {"lattice": "Chain", "L": H.N, "bc_MPS": "finite", "bc_x": "open", "hamiltonian": H}
+
+
+def tenpy_qubit_model(H: SpinHamiltonian) -> QubitChainModel:
+    """tenpy model of H_S on qubit sites (finite MPS, open boundaries)."""
+    return QubitChainModel(_chain_params(H))
+
+
+def tenpy_merged_model(H: SpinHamiltonian) -> MergedChainModel:
+    """tenpy model of H_S (x) 1_meters on merged d = 4 sites (finite MPS, open boundaries)."""
+    return MergedChainModel(_chain_params(H))

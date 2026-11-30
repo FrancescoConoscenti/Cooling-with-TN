@@ -1,0 +1,460 @@
+"""Exact dense simulation of the cooling protocol, for validation at small N.
+
+Register: N merged sites in MPS order. As a 2N-qubit register in numpy ``kron`` order
+the qubits are [s_0, m_0, s_1, m_1, ...] (system qubit of site i = qubit 2i, its meter =
+qubit 2i + 1), so the local index of site i is 2 s_i + m_i, exactly as in ``sites.py``.
+Pure states have dimension 4**N (use N <= 6); dense propagators and density matrices
+are meant for N <= 3. Sites that are not in ``meter_sites`` keep a frozen meter in
+|down> (zero splitting, no coupling).
+
+Contents:
+- Pauli strings and Hamiltonians on the system register (2**N) and merged register (4**N);
+- one collision (paper 1, Eqs. 1, 23, 24; paper 2, Eqs. 1-3):
+      H_tot = H_S + sum_j (omega_j / 2) tau_z,j + sum_j sum_ab K_j[a, b] sigma_a,j tau_b,j ;
+- the meter reset R[rho] = Tr_M[rho] (x) |down><down|: Born-rule unravelling for
+  trajectories and the exact channel;
+- the system channel rho_S -> Tr_M[U (rho_S (x) |down..><down..|) U^dagger] (paper 1,
+  Eq. 2), its weighted average over sampled parameters (Eq. 3) and its fixed point;
+- exact and asymptotic single-qubit results of paper 1 (Sec. II, App. C).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+import numpy as np
+import scipy.sparse as sp
+from scipy.sparse.linalg import expm_multiply
+from scipy.special import itj0y0
+
+from .models import SpinHamiltonian
+from .sites import AXES, DOWN, INITIAL_LABEL, METER_UP_PROJECTOR, PAULI, RESET_FLIP, RESET_KEEP, STATE_LABELS
+
+# ----------------------------------------------------------------------------------------
+# Operators and Hamiltonians
+# ----------------------------------------------------------------------------------------
+
+
+def pauli_string(paulis: Mapping[int, str], n_qubits: int) -> sp.csr_matrix:
+    """Sparse kron product with ``paulis[q]`` on qubit q and the identity elsewhere."""
+    for q in paulis:
+        if not 0 <= q < n_qubits:
+            raise ValueError(f"qubit {q} outside register of {n_qubits} qubits")
+    out = sp.csr_matrix(PAULI[paulis.get(0, "I")])
+    for q in range(1, n_qubits):
+        out = sp.kron(out, sp.csr_matrix(PAULI[paulis.get(q, "I")]), format="csr")
+    return out
+
+
+def system_hamiltonian(H: SpinHamiltonian) -> sp.csr_matrix:
+    """H_S on the system register (dimension 2**N, qubit i = site i)."""
+    out = sp.csr_matrix((2**H.N, 2**H.N), dtype=complex)
+    for t in H.terms:
+        out = out + t.coef * pauli_string(dict(t.ops), H.N)
+    return out
+
+
+def merged_system_hamiltonian(H: SpinHamiltonian) -> sp.csr_matrix:
+    """H_S (x) 1_meters on the merged register (dimension 4**N)."""
+    out = sp.csr_matrix((4**H.N, 4**H.N), dtype=complex)
+    for t in H.terms:
+        out = out + t.coef * pauli_string({2 * s: p for s, p in t.ops}, 2 * H.N)
+    return out
+
+
+def _check_meter_sites(N: int, meter_sites: Sequence[int]) -> tuple[int, ...]:
+    sites = tuple(int(j) for j in meter_sites)
+    if len(set(sites)) != len(sites) or not all(0 <= j < N for j in sites):
+        raise ValueError(f"invalid meter sites {meter_sites} for N = {N}")
+    return sites
+
+
+def meter_operators(N: int, meter_sites: Sequence[int]) -> tuple[list[sp.csr_matrix], list[list[list[sp.csr_matrix]]]]:
+    """Operators multiplying the random parameters on the merged register.
+
+    Returns ``tau_z[j]`` (meter of site meter_sites[j]) and ``coupling[j][a][b]`` =
+    sigma_a (x) tau_b on that site, with a, b indexing ``AXES`` = (X, Y, Z).
+    """
+    sites = _check_meter_sites(N, meter_sites)
+    tau_z = [pauli_string({2 * s + 1: "Z"}, 2 * N) for s in sites]
+    coupling = [[[pauli_string({2 * s: pa, 2 * s + 1: pb}, 2 * N) for pb in AXES] for pa in AXES] for s in sites]
+    return tau_z, coupling
+
+
+def collision_hamiltonian(
+    H_S_merged: sp.csr_matrix, N: int, meter_sites: Sequence[int], omega_M: np.ndarray, K: np.ndarray
+) -> sp.csr_matrix:
+    """Sparse H_tot for one collision; omega_M has shape (k,), K shape (k, 3, 3)."""
+    omega_M = np.asarray(omega_M, dtype=float)
+    K = np.asarray(K, dtype=float)
+    k = len(meter_sites)
+    if omega_M.shape != (k,) or K.shape != (k, 3, 3):
+        raise ValueError(f"expected omega_M {(k,)} and K {(k, 3, 3)}, got {omega_M.shape}, {K.shape}")
+    if np.any(omega_M < 0):
+        raise ValueError("meter splittings must be non-negative")
+    tau_z, coupling = meter_operators(N, meter_sites)
+    H = H_S_merged.copy()
+    for j in range(k):
+        H = H + 0.5 * omega_M[j] * tau_z[j]
+        for a in range(3):
+            for b in range(3):
+                if K[j, a, b] != 0:
+                    H = H + K[j, a, b] * coupling[j][a][b]
+    return H.tocsr()
+
+
+def collision_hamiltonians_dense(
+    H_S_merged: sp.csr_matrix, N: int, meter_sites: Sequence[int], omega_M: np.ndarray, K: np.ndarray
+) -> np.ndarray:
+    """Dense batch of H_tot; omega_M has shape (n, k), K shape (n, k, 3, 3); returns (n, D, D).
+
+    Same operators as ``collision_hamiltonian`` (checked by a test); for small N only.
+    """
+    omega_M = np.asarray(omega_M, dtype=float)
+    K = np.asarray(K, dtype=float)
+    k = len(meter_sites)
+    if omega_M.ndim != 2 or omega_M.shape[1] != k or K.shape != omega_M.shape + (3, 3):
+        raise ValueError(f"expected omega_M (n, {k}) and K (n, {k}, 3, 3), got {omega_M.shape}, {K.shape}")
+    if np.any(omega_M < 0):
+        raise ValueError("meter splittings must be non-negative")
+    tau_z, coupling = meter_operators(N, meter_sites)
+    Z = np.stack([t.toarray() for t in tau_z])  # (k, D, D)
+    C = np.stack([[[c.toarray() for c in row] for row in site] for site in coupling])  # (k, 3, 3, D, D)
+    H0 = H_S_merged.toarray()
+    return H0[None] + 0.5 * np.einsum("nj,jde->nde", omega_M, Z) + np.einsum("njab,jabde->nde", K, C)
+
+
+# ----------------------------------------------------------------------------------------
+# States
+# ----------------------------------------------------------------------------------------
+
+
+def product_state(labels: Sequence[str]) -> np.ndarray:
+    """Merged-register product state with ``labels[i]`` (from ``STATE_LABELS``) on site i."""
+    psi = np.ones(1, dtype=complex)
+    for lab in labels:
+        local = np.zeros(4, dtype=complex)
+        local[STATE_LABELS.index(lab)] = 1.0
+        psi = np.kron(psi, local)
+    return psi
+
+
+def initial_state(N: int) -> np.ndarray:
+    """All system spins up, all meters in |down> (paper 1, Fig. 6; paper 2, Fig. 4)."""
+    return product_state([INITIAL_LABEL] * N)
+
+
+def embed_system_state(psi_S: np.ndarray, N: int) -> np.ndarray:
+    """psi_S (x) |down ... down>_M on the merged register."""
+    psi_S = np.asarray(psi_S, dtype=complex)
+    if psi_S.shape != (2**N,):
+        raise ValueError(f"system state must have shape {(2**N,)}, got {psi_S.shape}")
+    full = np.zeros((2,) * (2 * N), dtype=complex)
+    full[tuple(slice(None) if q % 2 == 0 else DOWN for q in range(2 * N))] = psi_S.reshape((2,) * N)
+    return full.reshape(-1)
+
+
+def _system_meter_matrix(psi: np.ndarray, N: int) -> np.ndarray:
+    """Reshape a merged-register vector into a (2**N system) x (2**N meters) matrix."""
+    T = np.asarray(psi).reshape((2,) * (2 * N))
+    return T.transpose(list(range(0, 2 * N, 2)) + list(range(1, 2 * N, 2))).reshape(2**N, 2**N)
+
+
+def system_density_matrix(psi: np.ndarray, N: int) -> np.ndarray:
+    """rho_S = Tr_M |psi><psi| for a merged-register pure state."""
+    A = _system_meter_matrix(psi, N)
+    return A @ A.conj().T
+
+
+def reduce_to_system(rho: np.ndarray, N: int) -> np.ndarray:
+    """rho_S = Tr_M rho for a merged-register density matrix."""
+    D = 4**N
+    if rho.shape != (D, D):
+        raise ValueError(f"expected shape {(D, D)}, got {rho.shape}")
+    perm = list(range(0, 2 * N, 2)) + list(range(1, 2 * N, 2))
+    R = rho.reshape((2,) * (4 * N)).transpose(perm + [2 * N + p for p in perm])
+    return np.einsum("imjm->ij", R.reshape(2**N, 2**N, 2**N, 2**N))
+
+
+def expectation(op: sp.spmatrix | np.ndarray, psi: np.ndarray) -> float:
+    """<psi|op|psi> for a Hermitian op (imaginary part checked to vanish)."""
+    val = np.vdot(psi, op @ psi)
+    if abs(val.imag) > 1e-10 * max(1.0, abs(val.real)):
+        raise ValueError(f"expectation value has imaginary part {val.imag}")
+    return float(val.real)
+
+
+# ----------------------------------------------------------------------------------------
+# Time evolution and meter reset
+# ----------------------------------------------------------------------------------------
+
+
+def evolve(H_tot: sp.spmatrix, psi: np.ndarray, t: float) -> np.ndarray:
+    """exp(-i H_tot t) psi (scipy expm_multiply, accurate to about machine precision)."""
+    return expm_multiply(-1j * t * H_tot, psi)
+
+
+def propagators(H: np.ndarray, t: float) -> np.ndarray:
+    """U = exp(-i H t) for a dense Hermitian matrix or a batch (..., D, D), via eigh."""
+    E, V = np.linalg.eigh(H)
+    return (V * np.exp(-1j * E * t)[..., None, :]) @ np.swapaxes(V.conj(), -1, -2)
+
+
+def _apply_local(psi_t: np.ndarray, op: np.ndarray, site: int) -> np.ndarray:
+    """Apply a 4x4 operator to axis ``site`` of a (4,)*N tensor."""
+    return np.moveaxis(np.tensordot(op, psi_t, axes=([1], [site])), 0, site)
+
+
+def meter_up_probabilities(psi: np.ndarray, N: int, meter_sites: Sequence[int]) -> np.ndarray:
+    """<P_up> of each meter in ``meter_sites`` for a normalized merged-register state."""
+    T = psi.reshape((4,) * N)
+    return np.array([np.vdot(T, _apply_local(T, METER_UP_PROJECTOR, j)).real for j in meter_sites])
+
+
+def measure_and_reset_meters(
+    psi: np.ndarray, N: int, meter_sites: Sequence[int], rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """Born-rule unravelling of the reset R[rho] = Tr_M[rho] (x) |down><down| on each meter.
+
+    For each meter in turn: measure tau_z (outcome up with probability p_up); outcome
+    down -> apply 1 (x) |down><down|, outcome up -> apply 1 (x) |down><up| (= tau_x after
+    the projection); renormalize. Averaging over outcomes reproduces the reset channel
+    exactly. Returns the new state and the outcomes (1 = meter was up).
+    """
+    sites = _check_meter_sites(N, meter_sites)
+    norm = np.linalg.norm(psi)
+    if abs(norm - 1.0) > 1e-10:
+        raise ValueError(f"state must be normalized, norm = {norm}")
+    T = psi.reshape((4,) * N)
+    outcomes = np.zeros(len(sites), dtype=int)
+    for idx, j in enumerate(sites):
+        p_up = np.vdot(T, _apply_local(T, METER_UP_PROJECTOR, j)).real
+        if rng.random() < p_up:
+            T = _apply_local(T, RESET_FLIP, j) / np.sqrt(p_up)
+            outcomes[idx] = 1
+        else:
+            T = _apply_local(T, RESET_KEEP, j) / np.sqrt(1.0 - p_up)
+    return T.reshape(-1), outcomes
+
+
+def reset_channel(rho: np.ndarray, N: int, meter_sites: Sequence[int]) -> np.ndarray:
+    """Exact reset channel sum_k K_k rho K_k^dagger (K = RESET_KEEP, RESET_FLIP) on each meter."""
+    sites = _check_meter_sites(N, meter_sites)
+    R = rho.reshape((4,) * (2 * N))
+    for j in sites:
+        out = np.zeros_like(R)
+        for Kk in (RESET_KEEP, RESET_FLIP):
+            tmp = _apply_local(R, Kk, j)  # ket index j
+            out += np.moveaxis(np.tensordot(Kk.conj(), tmp, axes=([1], [N + j])), 0, N + j)  # bra index
+        R = out
+    return R.reshape(4**N, 4**N)
+
+
+def trajectory_collision(
+    psi: np.ndarray,
+    H_S_merged: sp.csr_matrix,
+    N: int,
+    meter_sites: Sequence[int],
+    omega_M: np.ndarray,
+    K: np.ndarray,
+    t_M: float,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    """One collision of a pure-state trajectory: evolve for t_M, then measure-and-reset the meters."""
+    p_up = meter_up_probabilities(psi, N, range(N))
+    if np.any(p_up > 1e-12):
+        raise ValueError(f"meters must start in |down>, found P(up) = {p_up}")
+    H_tot = collision_hamiltonian(H_S_merged, N, meter_sites, omega_M, K)
+    return measure_and_reset_meters(evolve(H_tot, psi, t_M), N, meter_sites, rng)
+
+
+# ----------------------------------------------------------------------------------------
+# System channel, averaged map and fixed point
+# ----------------------------------------------------------------------------------------
+
+
+def meters_down_columns(N: int) -> np.ndarray:
+    """Merged-register indices of the basis states with every meter in |down>, in system order."""
+    return np.array([np.flatnonzero(embed_system_state(np.eye(2**N)[s], N))[0] for s in range(2**N)])
+
+
+def kraus_from_columns(U_cols: np.ndarray, N: int) -> np.ndarray:
+    """Kraus operators K_m = <m|_M U |down..>_M from the columns of U with all meters down.
+
+    ``U_cols`` has shape (..., 4**N, 2**N); returns shape (..., 2**N, 2**N meters, 2**N).
+    """
+    batch = U_cols.shape[:-2]
+    perm = list(range(0, 2 * N, 2)) + list(range(1, 2 * N, 2))
+    T = U_cols.reshape(batch + (2,) * (2 * N) + (2**N,))
+    nb = len(batch)
+    T = T.transpose(list(range(nb)) + [nb + p for p in perm] + [nb + 2 * N])
+    return T.reshape(batch + (2**N, 2**N, 2**N))
+
+
+def system_superoperator(kraus: np.ndarray) -> np.ndarray:
+    """Liouville matrix S of rho -> sum_m K_m rho K_m^dagger, row-major vec: vec(rho)[i d + j] = rho[i, j].
+
+    ``kraus`` has shape (..., d, n_m, d) (output, Kraus index, input); returns (..., d*d, d*d).
+    """
+    d = kraus.shape[-1]
+    S = np.einsum("...imk,...jml->...ijkl", kraus, kraus.conj())
+    return S.reshape(kraus.shape[:-3] + (d * d, d * d))
+
+
+def collision_superoperators(H_batch: np.ndarray, t: float, N: int) -> np.ndarray:
+    """Per-realization system superoperators of one collision of duration t (meters start in |down>).
+
+    ``H_batch`` (n, 4**N, 4**N); returns (n, 4**N, 4**N) acting on vec(rho_S). For a qubit,
+    S[:, 3, 0] is the probability up -> down and S[:, 0, 3] the probability down -> up.
+    """
+    U = propagators(H_batch, t)
+    return system_superoperator(kraus_from_columns(U[..., meters_down_columns(N)], N))
+
+
+def averaged_system_channels(H_batch: np.ndarray, weights: np.ndarray, t_values: Sequence[float], N: int) -> np.ndarray:
+    """sum_n weights[n] S_n(t) for each t in ``t_values`` (paper 1, Eq. 3, as a quadrature).
+
+    ``H_batch`` (n, 4**N, 4**N) are collision Hamiltonians for n parameter samples, all
+    meters start in |down>. One eigendecomposition serves all interaction times. The result
+    is linear in ``weights``, so a large batch can be split in chunks and the results summed.
+    Returns shape (len(t_values), 4**N, 4**N) acting on the system density matrix (2**N).
+    """
+    weights = np.asarray(weights, dtype=float)
+    if weights.shape != H_batch.shape[:1]:
+        raise ValueError(f"weights shape {weights.shape} does not match batch {H_batch.shape[:1]}")
+    E, V = np.linalg.eigh(H_batch)
+    cols = meters_down_columns(N)
+    Vc_dag = np.swapaxes(V[:, cols, :].conj(), -1, -2)  # (n, D, 2**N)
+    out = []
+    for t in t_values:
+        U_cols = (V * np.exp(-1j * E * t)[:, None, :]) @ Vc_dag  # (n, D, 2**N)
+        S = system_superoperator(kraus_from_columns(U_cols, N))
+        out.append(np.einsum("n,nab->ab", weights, S))
+    return np.array(out)
+
+
+def channel_fixed_point(S: np.ndarray, tol: float) -> np.ndarray:
+    """Unique fixed point rho of the Liouville matrix S (eigenvalue 1), as a density matrix.
+
+    Raises if no eigenvalue is within ``tol`` of 1, if the fixed point is not unique
+    (a second eigenvalue within ``tol`` of 1, e.g. a symmetry-protected subspace), or if
+    the result is not a valid density matrix within ``tol``.
+    """
+    evals, evecs = np.linalg.eig(S)
+    order = np.argsort(np.abs(evals - 1.0))
+    if abs(evals[order[0]] - 1.0) > tol:
+        raise ValueError(f"no eigenvalue 1: closest is {evals[order[0]]}")
+    if len(evals) > 1 and abs(evals[order[1]] - 1.0) <= tol:
+        raise ValueError(f"fixed point not unique: eigenvalues {evals[order[:2]]}")
+    d = int(round(np.sqrt(S.shape[0])))
+    rho = evecs[:, order[0]].reshape(d, d)
+    rho = rho / np.trace(rho)
+    if np.max(np.abs(rho - rho.conj().T)) > tol:
+        raise ValueError("fixed point is not Hermitian")
+    rho = 0.5 * (rho + rho.conj().T)
+    if np.linalg.eigvalsh(rho).min() < -tol:
+        raise ValueError("fixed point is not positive semidefinite")
+    return rho
+
+
+# ----------------------------------------------------------------------------------------
+# Single qubit: exact and asymptotic results of paper 1 (H_S = (omega_S/2) sigma_z)
+# ----------------------------------------------------------------------------------------
+
+
+def qubit_steady_state_energies(
+    gamma: float,
+    t_values: Sequence[float],
+    omega_min: float,
+    omega_max: float,
+    n_omega: int,
+    directions: np.ndarray,
+    direction_weights: np.ndarray,
+    chunk_size: int,
+) -> np.ndarray:
+    """Exact stationary excess energy E_S(rho_inf) / omega_S of one qubit (paper 1, Fig. 2).
+
+    H_S = (omega_S / 2) sigma_z with omega_S = 1 (the unit), coupling (gamma/2)(n.sigma) tau_x,
+    omega_M uniform on [omega_min, omega_max] (midpoint rule with ``n_omega`` nodes), directions
+    n from a quadrature (``directions`` (m, 3), ``direction_weights`` summing to 1; a single
+    direction (1, 0, 0) gives the XX coupling). The averaged map (Eq. 3) is built from exact
+    4x4 propagators; its fixed point gives E_S = Tr[(H_S - E0) rho] = rho_up,up (Eq. 9).
+    Returns an array over ``t_values``. The quadrature must resolve the oscillation period
+    2 pi / t in omega_M: check convergence in ``n_omega`` and in the direction quadrature.
+    """
+    from .models import single_qubit
+    from .sampling import isotropic_coupling_matrices
+
+    direction_weights = np.asarray(direction_weights, dtype=float)
+    if not np.isclose(direction_weights.sum(), 1.0, rtol=0, atol=1e-12):
+        raise ValueError("direction weights must sum to 1")
+    omega_M = omega_min + (np.arange(n_omega) + 0.5) * (omega_max - omega_min) / n_omega
+    om = np.repeat(omega_M, len(directions))
+    dirs = np.tile(directions, (n_omega, 1))
+    w = np.tile(direction_weights, n_omega) / n_omega
+    Hm = merged_system_hamiltonian(single_qubit(1.0))
+    S = np.zeros((len(t_values), 4, 4), dtype=complex)
+    for start in range(0, om.size, chunk_size):
+        sl = slice(start, start + chunk_size)
+        K = isotropic_coupling_matrices(dirs[sl], gamma)
+        Hb = collision_hamiltonians_dense(Hm, 1, [0], om[sl, None], K[:, None])
+        S += averaged_system_channels(Hb, w[sl], t_values, 1)
+    return np.array([channel_fixed_point(S_t, tol=1e-9)[0, 0].real for S_t in S])
+
+
+def qubit_xx_transition_probability(detuning: np.ndarray, gamma: float, t_M: float) -> np.ndarray:
+    """F_{t_M}(x; gamma) = gamma^2 / (gamma^2 + x^2) sin^2(t_M sqrt(gamma^2 + x^2) / 2), paper 1 Eq. (C37).
+
+    Exact Rabi probability of one 2x2 block of the XX coupling H_SM = (gamma/2) sigma_x tau_x.
+    """
+    x = np.asarray(detuning, dtype=float)
+    nu = np.sqrt(gamma**2 + x**2)
+    return gamma**2 / nu**2 * np.sin(0.5 * nu * t_M) ** 2
+
+
+def qubit_xx_cooling_probability(omega_M: np.ndarray, omega_S: float, gamma: float, t_M: float) -> np.ndarray:
+    """C(omega_M) = F(omega_M - |omega_S|): excited -> ground in one collision, paper 1 Eq. (C38)."""
+    return qubit_xx_transition_probability(np.asarray(omega_M) - abs(omega_S), gamma, t_M)
+
+
+def qubit_xx_heating_probability(omega_M: np.ndarray, omega_S: float, gamma: float, t_M: float) -> np.ndarray:
+    """H(omega_M) = F(omega_M + |omega_S|): ground -> excited in one collision, paper 1 Eq. (C39)."""
+    return qubit_xx_transition_probability(np.asarray(omega_M) + abs(omega_S), gamma, t_M)
+
+
+def qubit_steady_state_energy(C_avg: float, H_avg: float, omega_S: float) -> float:
+    """E_S,inf = |omega_S| H / (C + H) above the ground state, paper 1 Eqs. (17)-(18)."""
+    return abs(omega_S) * H_avg / (C_avg + H_avg)
+
+
+def bessel_j0_integral(x: np.ndarray) -> np.ndarray:
+    """J(x) = int_0^x J_0(u) du (scipy.special.itj0y0), paper 1 Eq. (20)."""
+    return itj0y0(np.asarray(x, dtype=float))[0]
+
+
+def qubit_xx_cooling_limit_broad(gamma: float, t_M: float) -> float:
+    """E_S,inf ~ gamma / (pi J(gamma t_M)), paper 1 Eq. (20) / (C74)-(C75).
+
+    Fixed XX coupling, omega_M uniform on [0, omega_max]; valid for gamma, 1/t_M << |omega_S|
+    << omega_max. Limits: 1/(pi t_M) for gamma t_M << 1 and gamma/pi for gamma t_M >> 1.
+    """
+    return gamma / (np.pi * bessel_j0_integral(gamma * t_M))
+
+
+def qubit_isotropic_cooling_limit_broad(gamma: float) -> float:
+    """E_S,inf ~ 8 gamma / (3 pi^2) for isotropic directions, gamma t_M >> 1, broad omega_M (paper 1, Eq. C84)."""
+    return 8.0 * gamma / (3.0 * np.pi**2)
+
+
+def qubit_energy_estimate(gamma: float, t_M: float) -> float:
+    """Qualitative estimate E_S ~ sqrt((gamma/2)^2 + 1/t_M^2), paper 1 Eq. (10) (black curves of Fig. 2)."""
+    return float(np.sqrt((0.5 * gamma) ** 2 + 1.0 / t_M**2))
+
+
+def weak_coupling_transition_probability(gamma: float, t_M: float, p_at_bohr: float, matrix_element_sq: float) -> float:
+    """P(a <- b) ~ (pi/2) gamma^2 t_M p(Omega_ba) |<a|A|b>|^2, paper 1 Eq. (31).
+
+    Second order in gamma; needs p(omega_M) flat over the resonance window and P << 1.
+    gamma follows paper 1 (H_SM = (gamma/2) A tau_x).
+    """
+    return 0.5 * np.pi * gamma**2 * t_M * p_at_bohr * matrix_element_sq

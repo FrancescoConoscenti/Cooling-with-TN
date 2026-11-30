@@ -1,0 +1,460 @@
+"""Known limits and checks of the cooling simulator.
+
+Paper 1: J. Langbehn, G. Mouloudakis et al., "Universal cooling of quantum systems via
+randomized measurements", arXiv:2506.11964.
+Paper 2: G. Mouloudakis, J. Langbehn et al., "Cooling to the Answer: Benchmarking
+Dissipative Ground State Preparation Against Quantum Annealing and Quantum Imaginary
+Time Evolution".
+
+Letters (a)-(i) follow the list of checks in AGENTS.md. Tests (h) and (i) need the TEBD
+trajectory engine (protocol.run_trajectory) and are skipped until it exists.
+"""
+
+import numpy as np
+import pytest
+from tenpy.algorithms.exact_diag import ExactDiag
+
+from cooling_tn import exact, models, protocol, reference, sampling, sites
+
+
+def random_state(rng, dim):
+    v = rng.normal(size=dim) + 1j * rng.normal(size=dim)
+    return v / np.linalg.norm(v)
+
+
+# ----------------------------------------------------------------------------------------
+# (a) merged d = 4 site and model construction
+# ----------------------------------------------------------------------------------------
+
+
+def test_merged_site_operators():
+    """(a) Local basis |s>_sys (x) |m>_meter in kron order; Paulis Hermitian; tau_z|down> = -|down>.
+
+    Source: convention fixed in sites.py (system first, up = index 0, as tenpy SpinHalfSite).
+    Exact comparisons (rtol 0).
+    """
+    site = sites.MergedSite()
+    assert list(site.state_labels.keys())[:4] == list(sites.STATE_LABELS)
+    for p in sites.AXES:
+        sys_op = site.get_op(sites.SYSTEM_OP_NAMES[p]).to_ndarray()
+        met_op = site.get_op(sites.METER_OP_NAMES[p]).to_ndarray()
+        np.testing.assert_array_equal(sys_op, np.kron(sites.PAULI[p], np.eye(2)))
+        np.testing.assert_array_equal(met_op, np.kron(np.eye(2), sites.PAULI[p]))
+        np.testing.assert_array_equal(sys_op, sys_op.conj().T)
+        np.testing.assert_array_equal(met_op, met_op.conj().T)
+    tau_z = site.get_op("Tauz").to_ndarray()
+    sigma_z = site.get_op("Sigmaz").to_ndarray()
+    for label, s_val, m_val in [("up_up", 1, 1), ("up_down", 1, -1), ("down_up", -1, 1), ("down_down", -1, -1)]:
+        e = np.zeros(4)
+        e[site.state_labels[label]] = 1.0
+        np.testing.assert_array_equal(tau_z @ e, m_val * e)
+        np.testing.assert_array_equal(sigma_z @ e, s_val * e)
+
+
+def test_onsite_meter_hamiltonian():
+    """(a) h = (omega/2) 1(x)tau_z + sum K_ab sigma_a(x)tau_b is Hermitian and matches paper 1, Eq. (24).
+
+    For K[:, x] = (gamma/2) n the coupling is (gamma/2)(n.sigma)(x)tau_x. Exact up to rounding.
+    """
+    rng = np.random.default_rng(1)
+    n = sampling.isotropic_directions(rng, 1)[0]
+    gamma, omega = 0.3, 1.7
+    K = sampling.isotropic_coupling_matrices(n, gamma)
+    h = sites.onsite_meter_hamiltonian(omega, K)
+    n_sigma = sum(n[a] * sites.PAULI[p] for a, p in enumerate(sites.AXES))
+    expected = 0.5 * omega * np.kron(np.eye(2), sites.PAULI["Z"]) + 0.5 * gamma * np.kron(n_sigma, sites.PAULI["X"])
+    np.testing.assert_allclose(h, expected, rtol=0, atol=1e-15)
+    np.testing.assert_allclose(h, h.conj().T, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("H", [models.heisenberg_chain(3, 1.0, 1.2, 0.7), models.tfim_chain(3, 1.0, 1.2)])
+def test_tenpy_merged_model_equals_dense(H):
+    """(a) The tenpy model on merged sites equals H_S (x) 1_M of the dense simulator.
+
+    Both are built from the same SpinHamiltonian by independent code (tenpy MPO vs sparse
+    kron products); equality also confirms that both use the same merged basis order.
+    """
+    ed = ExactDiag(models.tenpy_merged_model(H))
+    ed.build_full_H_from_mpo()
+    np.testing.assert_allclose(ed.full_H.to_ndarray(), exact.merged_system_hamiltonian(H).toarray(), rtol=0, atol=1e-13)
+
+
+def test_initial_state():
+    """(a) Initial MPS: every system spin up (<sigma_z> = +1), every meter down (<tau_z> = -1)."""
+    psi = protocol.initial_state(models.tenpy_merged_model(models.tfim_chain(4, 1.0, 2.0)))
+    np.testing.assert_allclose(psi.expectation_value("Sigmaz"), 1.0, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(psi.expectation_value("Tauz"), -1.0, rtol=0, atol=1e-14)
+
+
+def test_dense_batch_hamiltonian_equals_sparse():
+    """(a) collision_hamiltonians_dense and collision_hamiltonian build the same H_tot (exact)."""
+    rng = np.random.default_rng(2)
+    H = models.heisenberg_chain(2, 1.0, 1.2, 0.7)
+    Hm = exact.merged_system_hamiltonian(H)
+    cfg = sampling.SamplingConfig(gamma=0.2, splitting="uniform", coupling="isotropic", omega_min=0.0, omega_max=5.0)
+    omega, K = sampling.draw_reset(rng, cfg, 2)
+    dense = exact.collision_hamiltonians_dense(Hm, 2, [0, 1], omega[None], K[None])[0]
+    np.testing.assert_allclose(dense, exact.collision_hamiltonian(Hm, 2, [0, 1], omega, K).toarray(), rtol=0, atol=1e-14)
+
+
+# ----------------------------------------------------------------------------------------
+# (b) sampling
+# ----------------------------------------------------------------------------------------
+
+
+def test_splittings_positive_and_bounded():
+    """(b) Meter splittings are non-negative (paper 1, Sec. II C: positivity sets the direction of energy flow)."""
+    rng = np.random.default_rng(3)
+    u = sampling.uniform_splittings(rng, 100_000, 0.1, 3.0)
+    assert u.min() >= 0.1 and u.max() < 3.0
+    hg = sampling.half_gaussian_splittings(rng, 100_000, 2.0)
+    assert hg.min() >= 0.0
+    with pytest.raises(ValueError):
+        sampling.uniform_splittings(rng, 10, -1.0, 1.0)
+
+
+def test_same_seed_same_draws():
+    """(b) Reproducibility: the same seed gives bit-identical draws; different trajectories differ."""
+    cfg = sampling.SamplingConfig(gamma=0.03, splitting="uniform", coupling="isotropic", omega_min=0.0, omega_max=10.0)
+    draws = []
+    for _ in range(2):
+        rngs = sampling.trajectory_rngs(seed=1234, n_traj=3)
+        draws.append([sampling.draw_reset(r, cfg, 4) for r in rngs])
+    for (o1, K1), (o2, K2) in zip(draws[0], draws[1]):
+        np.testing.assert_array_equal(o1, o2)
+        np.testing.assert_array_equal(K1, K2)
+    assert not np.array_equal(draws[0][0][0], draws[0][1][0])
+
+
+def test_isotropic_directions_moments():
+    """(b) Directions are unit vectors with <n_a> = 0 and <n_a n_b> = delta_ab / 3 (uniform on the sphere).
+
+    Monte Carlo with 2e5 samples: tolerance 5 standard errors (std of n_a is 1/sqrt(3), of n_a n_b at most ~0.3).
+    """
+    rng = np.random.default_rng(4)
+    n_samples = 200_000
+    n = sampling.isotropic_directions(rng, n_samples)
+    np.testing.assert_allclose(np.linalg.norm(n, axis=1), 1.0, rtol=0, atol=1e-14)
+    se = 5.0 / np.sqrt(n_samples)
+    np.testing.assert_allclose(n.mean(axis=0), 0.0, atol=se)
+    np.testing.assert_allclose(n.T @ n / n_samples, np.eye(3) / 3.0, atol=se)
+
+
+def test_isotropic_quadrature_exact_moments():
+    """(b) The deterministic quadrature reproduces sphere averages exactly: <n_a n_b> = delta/3, <n_z^4> = 1/5, <n_x^2 n_y^2> = 1/15."""
+    n, w = sampling.isotropic_quadrature(n_theta=8, n_phi=5)
+    np.testing.assert_allclose(w.sum(), 1.0, rtol=1e-14)
+    np.testing.assert_allclose(np.einsum("k,ka,kb->ab", w, n, n), np.eye(3) / 3.0, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(w @ n[:, 2] ** 4, 1.0 / 5.0, rtol=1e-13)
+    np.testing.assert_allclose(w @ (n[:, 0] ** 2 * n[:, 1] ** 2), 1.0 / 15.0, rtol=1e-13)
+
+
+def test_coupling_conventions():
+    """(b) Paper 1, Eq. (24): K[:, x] = (gamma/2) n; paper 2, Eq. (2): K = gamma diag(w) (no factor 1/2)."""
+    n = np.array([0.6, 0.0, 0.8])
+    K1 = sampling.isotropic_coupling_matrices(n, 0.2)
+    np.testing.assert_allclose(K1[:, 0], 0.1 * n, rtol=0, atol=1e-16)
+    assert np.all(K1[:, 1:] == 0)
+    K2 = sampling.fixed_coupling_matrices((1.0, 1.0, 0.0), 0.1, 3)
+    np.testing.assert_array_equal(K2[2], np.diag([0.1, 0.1, 0.0]))
+
+
+# ----------------------------------------------------------------------------------------
+# (c) no coupling: no cooling, no heating
+# ----------------------------------------------------------------------------------------
+
+
+def test_gamma_zero_conserves_energy():
+    """(c) gamma = 0: H_tot = H_S + sum (omega/2) tau_z, so <H_S> is conserved, meters stay in |down>,
+    and rho_S evolves unitarily with H_S alone. Exact up to expm_multiply rounding (atol 1e-10).
+    """
+    rng = np.random.default_rng(5)
+    N = 3
+    H = models.heisenberg_chain(N, 1.0, 1.2, 0.7)
+    Hm = exact.merged_system_hamiltonian(H)
+    psi = exact.embed_system_state(random_state(rng, 2**N), N)
+    omega = np.array([0.7, 2.3, 4.1])
+    K = np.zeros((N, 3, 3))
+    t_M = 30.0
+    psi_t = exact.evolve(exact.collision_hamiltonian(Hm, N, range(N), omega, K), psi, t_M)
+    np.testing.assert_allclose(exact.expectation(Hm, psi_t), exact.expectation(Hm, psi), rtol=0, atol=1e-10)
+    np.testing.assert_allclose(exact.meter_up_probabilities(psi_t, N, range(N)), 0.0, rtol=0, atol=1e-12)
+    U_S = exact.propagators(exact.system_hamiltonian(H).toarray(), t_M)
+    rho0 = exact.system_density_matrix(psi, N)
+    np.testing.assert_allclose(exact.system_density_matrix(psi_t, N), U_S @ rho0 @ U_S.conj().T, rtol=0, atol=1e-10)
+
+
+# ----------------------------------------------------------------------------------------
+# (d) meter reset: unravelling equals the channel
+# ----------------------------------------------------------------------------------------
+
+
+def test_reset_kraus_complete_and_channel_is_partial_trace():
+    """(d) sum_k K_k^dag K_k = 1 and the exact reset channel gives Tr_M[rho] (x) |down..><down..| (N = 3)."""
+    np.testing.assert_allclose(
+        sites.RESET_KEEP.conj().T @ sites.RESET_KEEP + sites.RESET_FLIP.conj().T @ sites.RESET_FLIP, np.eye(4), atol=0
+    )
+    rng = np.random.default_rng(6)
+    N = 3
+    A = rng.normal(size=(4**N, 4**N)) + 1j * rng.normal(size=(4**N, 4**N))
+    rho = A @ A.conj().T
+    rho /= np.trace(rho)
+    out = exact.reset_channel(rho, N, range(N))
+    rho_S = exact.reduce_to_system(rho, N)
+    expected = np.zeros_like(rho)
+    cols = exact.meters_down_columns(N)
+    expected[np.ix_(cols, cols)] = rho_S
+    np.testing.assert_allclose(out, expected, rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize("meter_sites", [(0, 1, 2), (2,)])
+def test_measure_and_reset_unravels_the_channel(meter_sites):
+    """(d) Born-rule measure-and-reset: every sample is normalized with the reset meters in |down>,
+    untouched meters unchanged, and the sample average equals the exact reset channel.
+
+    Layouts: a meter on every site (paper 1) and one meter at the chain end (paper 2).
+    Monte Carlo with 4000 samples: tolerance 5 standard errors per matrix element.
+    """
+    rng = np.random.default_rng(7)
+    N = 3
+    psi = random_state(rng, 4**N)
+    exact_out = exact.reset_channel(np.outer(psi, psi.conj()), N, meter_sites)
+    n_samples = 4000
+    acc = np.zeros((4**N, 4**N), dtype=complex)
+    acc2 = np.zeros((4**N, 4**N))
+    others = [j for j in range(N) if j not in meter_sites]
+    p_up_before = exact.meter_up_probabilities(psi, N, others)
+    for _ in range(n_samples):
+        out, _ = exact.measure_and_reset_meters(psi, N, meter_sites, rng)
+        np.testing.assert_allclose(np.linalg.norm(out), 1.0, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(exact.meter_up_probabilities(out, N, meter_sites), 0.0, atol=1e-15)
+        r = np.outer(out, out.conj())
+        acc += r
+        acc2 += np.abs(r) ** 2
+    mean = acc / n_samples
+    se = np.sqrt(np.maximum(acc2 / n_samples - np.abs(mean) ** 2, 0.0) / n_samples)
+    assert np.all(np.abs(mean - exact_out) <= 5 * se + 1e-12)
+    for k, j in enumerate(others):  # meters outside the layout keep P(up) under the channel
+        tau_z = exact.pauli_string({2 * j + 1: "Z"}, 2 * N).toarray()
+        p_up_after = 0.5 * (1.0 + np.trace(exact_out @ tau_z).real)
+        np.testing.assert_allclose(p_up_after, p_up_before[k], rtol=0, atol=1e-14)
+
+
+def test_trajectory_average_equals_collision_channel():
+    """(d) One full collision (paper 1, Eq. 2): averaging the pure-state trajectory over meter
+    outcomes reproduces rho_S' = sum_m K_m rho_S K_m^dag with K_m = <m|U|down..> (N = 2).
+
+    The evolved state is computed once; only the reset is sampled (4000 samples, 5 standard errors).
+    """
+    rng = np.random.default_rng(8)
+    N = 2
+    H = models.heisenberg_chain(N, 1.0, 1.2, 0.7)
+    Hm = exact.merged_system_hamiltonian(H)
+    cfg = sampling.SamplingConfig(gamma=0.5, splitting="uniform", coupling="isotropic", omega_min=0.0, omega_max=6.0)
+    omega, K = sampling.draw_reset(rng, cfg, N)
+    t_M = 3.0
+    psi_S = random_state(rng, 2**N)
+    psi = exact.embed_system_state(psi_S, N)
+    # exact channel from the dense propagator
+    S = exact.collision_superoperators(exact.collision_hamiltonians_dense(Hm, N, range(N), omega[None], K[None]), t_M, N)[0]
+    rho_exact = (S @ np.outer(psi_S, psi_S.conj()).reshape(-1)).reshape(2**N, 2**N)
+    # sampled trajectories
+    psi_t = exact.evolve(exact.collision_hamiltonian(Hm, N, range(N), omega, K), psi, t_M)
+    n_samples = 4000
+    acc = np.zeros((2**N, 2**N), dtype=complex)
+    acc2 = np.zeros((2**N, 2**N))
+    for _ in range(n_samples):
+        out, _ = exact.measure_and_reset_meters(psi_t, N, range(N), rng)
+        r = exact.system_density_matrix(out, N)
+        acc += r
+        acc2 += np.abs(r) ** 2
+    mean = acc / n_samples
+    se = np.sqrt(np.maximum(acc2 / n_samples - np.abs(mean) ** 2, 0.0) / n_samples)
+    assert np.all(np.abs(mean - rho_exact) <= 5 * se + 1e-12)
+
+
+# ----------------------------------------------------------------------------------------
+# (e) single qubit: exact solution and cooling limits of paper 1
+# ----------------------------------------------------------------------------------------
+
+
+def _qubit_superoperators(omega_M, K, t_M):
+    """Per-realization system superoperators of one collision for H_S = sigma_z / 2 (omega_S = 1)."""
+    Hm = exact.merged_system_hamiltonian(models.single_qubit(1.0))
+    return exact.collision_superoperators(exact.collision_hamiltonians_dense(Hm, 1, [0], omega_M[:, None], K[:, None]), t_M, 1)
+
+
+@pytest.mark.parametrize("gamma, t_M", [(0.1, 50.0), (0.03, 200.0)])
+def test_qubit_xx_exact_probabilities(gamma, t_M):
+    """(e) XX coupling (gamma/2) sigma_x tau_x: one collision moves |up> -> |down> with probability
+    C = F(omega_M - omega_S) and |down> -> |up> with H = F(omega_M + omega_S),
+    F = gamma^2/(gamma^2+x^2) sin^2(t_M sqrt(gamma^2+x^2)/2) (paper 1, Eqs. C37-C39). Exact (atol 1e-12).
+    """
+    omega_M = np.linspace(0.05, 3.0, 61)
+    K = sampling.isotropic_coupling_matrices(np.tile([1.0, 0.0, 0.0], (omega_M.size, 1)), gamma)
+    S = _qubit_superoperators(omega_M, K, t_M)
+    # row-major vec: index 0 = rho_up,up, index 3 = rho_down,down
+    np.testing.assert_allclose(S[:, 3, 0], exact.qubit_xx_cooling_probability(omega_M, 1.0, gamma, t_M), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(S[:, 0, 3], exact.qubit_xx_heating_probability(omega_M, 1.0, gamma, t_M), rtol=0, atol=1e-12)
+
+
+def test_qubit_averaged_map_fixed_point():
+    """(e) The fixed point of the averaged map (paper 1, Eqs. 3, 5) has excited population
+    q* = H/(C+H) (Eq. 17), with C, H averaged over the same omega_M nodes. Checks the batch
+    channel machinery and the fixed-point solver against the analytic recurrence; exact up to rounding.
+    """
+    gamma, t_M = 0.1, 20.0
+    omega_M = np.linspace(0.1, 3.0, 4001)
+    weights = np.full(omega_M.size, 1.0 / omega_M.size)
+    K = sampling.isotropic_coupling_matrices(np.tile([1.0, 0.0, 0.0], (omega_M.size, 1)), gamma)
+    Hm = exact.merged_system_hamiltonian(models.single_qubit(1.0))
+    S = exact.averaged_system_channels(exact.collision_hamiltonians_dense(Hm, 1, [0], omega_M[:, None], K[:, None]), weights, [t_M], 1)[0]
+    rho = exact.channel_fixed_point(S, tol=1e-10)
+    C = weights @ exact.qubit_xx_cooling_probability(omega_M, 1.0, gamma, t_M)
+    H = weights @ exact.qubit_xx_heating_probability(omega_M, 1.0, gamma, t_M)
+    np.testing.assert_allclose(rho[0, 0].real, H / (C + H), rtol=1e-9)
+
+
+@pytest.mark.parametrize("gamma, t_M", [(1e-2, 1e3), (1e-3, 1e2)])
+def test_qubit_xx_cooling_limit_broad_distribution(gamma, t_M):
+    """(e) Steady-state energy for XX coupling and omega_M uniform on [0, omega_max], omega_max = 100 omega_S:
+    E_S,inf ~ gamma / (pi J(gamma t_M)), J(x) = int_0^x J_0 (paper 1, Eq. 20), which tends to
+    gamma/pi for gamma t_M >> 1 (first case, gamma t_M = 10) and 1/(pi t_M) for gamma t_M << 1
+    (second case, gamma t_M = 0.1).
+
+    The exact value |omega_S| H/(C+H) (Eqs. 17-18) uses the exact probabilities (Eq. C37, checked
+    against the simulator above) averaged with a converged midpoint rule (2e6 nodes, relative
+    quadrature error < 1e-6). Tolerance 3%: Eq. (20) has relative corrections
+    O(max(omega_S, gamma, 1/t_M) / omega_max) = 1e-2 and O(1/(omega_S t_M)) <= 1e-2 (App. C 6).
+    """
+    omega_S, omega_max, n = 1.0, 100.0, 2_000_000
+    omega_M = (np.arange(n) + 0.5) * omega_max / n
+    C = exact.qubit_xx_cooling_probability(omega_M, omega_S, gamma, t_M).mean()
+    H = exact.qubit_xx_heating_probability(omega_M, omega_S, gamma, t_M).mean()
+    E = exact.qubit_steady_state_energy(C, H, omega_S)
+    np.testing.assert_allclose(E, exact.qubit_xx_cooling_limit_broad(gamma, t_M), rtol=0.03)
+    limit = gamma / np.pi if gamma * t_M > 1 else 1.0 / (np.pi * t_M)
+    np.testing.assert_allclose(E, limit, rtol=0.10)  # gamma t_M = 10 and 0.1 are not deep in either limit
+
+
+def test_weak_coupling_rate_isotropic_qubit():
+    """(e) Paper 1, Eq. (31): P(down <- up) ~ (pi/2) gamma^2 t_M p(omega_S) |<down|A|up>|^2.
+    For isotropic A = n.sigma the average |<down|A|up>|^2 = <n_x^2 + n_y^2> = 2/3.
+
+    Dense simulator averaged over isotropic directions (exact quadrature) and omega_M uniform
+    on [0, 10] (p = 1/10). gamma t_M = 0.1: second-order corrections -(gamma t_M)^2/12 ~ 1e-3
+    and the off-resonant tail -1/(pi omega_S t_M) ~ 3e-3 (App. C 6); tolerance 1%.
+    """
+    gamma, t_M, omega_max = 1e-3, 100.0, 10.0
+    n_om = 4000  # 25 nodes per oscillation period 2 pi / t_M of the integrand
+    omega_M = (np.arange(n_om) + 0.5) * omega_max / n_om
+    dirs, w_dir = sampling.isotropic_quadrature(n_theta=6, n_phi=3)
+    om = np.repeat(omega_M, len(dirs))
+    w = np.tile(w_dir, n_om) / n_om
+    K = sampling.isotropic_coupling_matrices(np.tile(dirs, (n_om, 1)), gamma)
+    Hm = exact.merged_system_hamiltonian(models.single_qubit(1.0))
+    S = exact.averaged_system_channels(exact.collision_hamiltonians_dense(Hm, 1, [0], om[:, None], K[:, None]), w, [t_M], 1)[0]
+    predicted = exact.weak_coupling_transition_probability(gamma, t_M, 1.0 / omega_max, 2.0 / 3.0)
+    np.testing.assert_allclose(S[3, 0].real, predicted, rtol=0.01)
+
+
+# ----------------------------------------------------------------------------------------
+# (f) reference quantities: DMRG vs ED, and the gap quoted in paper 1
+# ----------------------------------------------------------------------------------------
+
+
+def test_anisotropic_heisenberg_gap_of_paper():
+    """(f) Paper 1, Fig. 5 caption: N = 4 anisotropic Heisenberg chain, J_a = (J, 1.2J, 0.7J), has
+    Delta_sp = 2.134 J. ED with Pauli operators and OBC gives 2.1346 J; tolerance 1e-3 (quoted digits).
+    This fixes the Hamiltonian convention (Pauli matrices, not spin-1/2 operators).
+    """
+    E = reference.ed_lowest_energies(models.heisenberg_chain(4, 1.0, 1.2, 0.7), 4)
+    assert abs(reference.spectral_gap(E, degeneracy_tol=1e-9) - 2.134) < 1e-3
+
+
+@pytest.mark.parametrize(
+    "H",
+    [models.tfim_chain(10, 1.0, 2.0), models.heisenberg_chain(12, 1.0, 1.0, 1.4)],
+    ids=["tfim_N10_g2", "xxz_N12_lambda1.4"],
+)
+def test_dmrg_matches_ed(H):
+    """(f) DMRG (tenpy, qubit sites, chi_max = 64) reproduces the ED ground-state energy and ||H_S||.
+
+    Models of paper 2 (TFIM, g = 2J) and paper 1 (XXZ, lambda = 1.4, Fig. 7b). N = 12 uses the
+    Lanczos ED path. Both are converged to machine precision at these sizes: rtol 1e-9.
+    """
+    E_ed = reference.ed_lowest_energies(H, 1)[0]
+    E_dmrg, psi, info = reference.dmrg_ground_state(H, chi_max=64, svd_min=1e-12, max_E_err=1e-12, max_sweeps=30)
+    np.testing.assert_allclose(E_dmrg, E_ed, rtol=1e-9)
+    norm_dmrg = reference.dmrg_spectral_norm(H, chi_max=64, svd_min=1e-12, max_E_err=1e-12, max_sweeps=30)
+    np.testing.assert_allclose(norm_dmrg, reference.ed_spectral_norm(H), rtol=1e-9)
+
+
+def test_dmrg_gap_matches_ed():
+    """(f) DMRG first excited state (orthogonal to the ground state) gives the ED gap of the
+    gapped TFIM (N = 10, g = 2J, unique ground state). rtol 1e-7 on the gap."""
+    H = models.tfim_chain(10, 1.0, 2.0)
+    E = reference.ed_lowest_energies(H, 3)
+    e0, e1 = reference.dmrg_lowest_two(H, chi_max=64, svd_min=1e-12, max_E_err=1e-12, max_sweeps=30)
+    np.testing.assert_allclose(e1 - e0, reference.spectral_gap(E, degeneracy_tol=1e-9), rtol=1e-7)
+
+
+# ----------------------------------------------------------------------------------------
+# (g) fidelity bound
+# ----------------------------------------------------------------------------------------
+
+
+def test_fidelity_bound():
+    """(g) 1 - Tr(P0 rho) <= E_S(rho) / Delta_sp with E_S(rho) = Tr[(H_S - E0) rho] (paper 1, Eq. 26),
+    because H_S - E0 >= Delta_sp (1 - P0). Random pure and mixed states; tight for states in the
+    ground and first excited levels. N = 4 anisotropic Heisenberg chain of paper 1, Fig. 5.
+    """
+    rng = np.random.default_rng(9)
+    H = models.heisenberg_chain(4, 1.0, 1.2, 0.7)
+    Hs = exact.system_hamiltonian(H).toarray()
+    E0, P0, gap = reference.ed_ground_space(H, degeneracy_tol=1e-9)
+    d = Hs.shape[0]
+    for k in range(200):
+        if k % 2:
+            psi = random_state(rng, d)
+            rho = np.outer(psi, psi.conj())
+        else:
+            A = rng.normal(size=(d, d)) + 1j * rng.normal(size=(d, d))
+            rho = A @ A.conj().T
+            rho /= np.trace(rho)
+        infidelity = 1.0 - np.trace(P0 @ rho).real
+        excess = np.trace((Hs - E0 * np.eye(d)) @ rho).real
+        assert infidelity <= excess / gap + 1e-12
+    E, V = np.linalg.eigh(Hs)
+    p = 0.3
+    rho = (1 - p) * np.outer(V[:, 0], V[:, 0].conj()) + p * np.outer(V[:, 1], V[:, 1].conj())
+    np.testing.assert_allclose(1.0 - np.trace(P0 @ rho).real, np.trace((Hs - E0 * np.eye(d)) @ rho).real / gap, rtol=1e-10)
+
+
+# ----------------------------------------------------------------------------------------
+# (h), (i) need the TEBD trajectory engine
+# ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory (TEBD engine not written yet)")
+def test_tebd_trajectory_equals_dense():
+    """(h) A TEBD trajectory with fixed random draws equals exact.trajectory_collision for N <= 6
+    (same draws, same measurement random numbers), within Trotter (dt^2 at order 2) and truncation errors."""
+
+
+@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory (TEBD engine not written yet)")
+def test_trajectory_average_equals_averaged_map():
+    """(h) The average over trajectories equals the averaged channel of exact.py (paper 1, Eq. 5)
+    for N <= 4, within statistical error bars."""
+
+
+@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory; reproduce paper 1, Fig. 5")
+def test_reproduce_paper1_fig5():
+    """(i) Paper 1, Fig. 5: anisotropic Heisenberg N = 4, J_a = (J, 1.2J, 0.7J), t_M = 30/J, 300 resets,
+    isotropic coupling, omega_M uniform: for weak gamma the energy reaches E0 and the trajectory spread collapses."""
+
+
+@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory; reproduce paper 2, Fig. 4b")
+def test_reproduce_paper2_fig4b():
+    """(i) Paper 2, Fig. 4b: TFIM N = 5, g = 2J, t_M = 20/J, N_qr = 200, w = (1, 1, 0), delta_max = 10J,
+    gamma = 0.1J, one meter at the chain end: converges to E0 within about 4e3 / J."""

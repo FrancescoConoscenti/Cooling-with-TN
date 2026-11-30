@@ -1,0 +1,135 @@
+"""Random protocol parameters, redrawn independently at every meter reset.
+
+Meter splittings omega_M (paper 1, Sec. II; paper 2, Sec. II) are positive: positivity
+sets the direction of energy flow (under omega_M -> -omega_M cooling and heating are
+interchanged, paper 1 Sec. II C). Two distributions are used in the papers:
+- uniform on [omega_min, omega_max] (paper 1: [0, 1.1 ||H_S||], [0, 10 J], and
+  [0.1, 3] |omega_S| for the single qubit of Fig. 2; paper 2: [0, delta_max]);
+- half-Gaussian |N(0, sigma)| (paper 1, Fig. 5c).
+
+Coupling ensembles, written as a 3x3 matrix K with H_SM = sum_{a,b} K[a, b] sigma_a (x) tau_b
+on each merged site (see ``sites.onsite_meter_hamiltonian``):
+- 'isotropic' (paper 1, Eq. 24): H_SM = (gamma/2) (n . sigma) (x) tau_x with the unit
+  vector n uniform on the Bloch sphere, i.e. K[:, x] = (gamma/2) n, other entries 0.
+- 'fixed' (paper 2, Eq. 2): H_int = gamma sum_a w_a sigma_a (x) tau_a, i.e. K = gamma diag(w).
+Note the factor 1/2 in paper 1 that is absent in paper 2: gamma has a different meaning
+in the two papers, and each ensemble keeps the convention of its paper.
+
+All randomness goes through explicitly passed ``numpy.random.Generator`` objects.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+
+def uniform_splittings(rng: np.random.Generator, size: int, omega_min: float, omega_max: float) -> np.ndarray:
+    """omega_M uniform on [omega_min, omega_max), with 0 <= omega_min < omega_max."""
+    if not 0 <= omega_min < omega_max:
+        raise ValueError(f"need 0 <= omega_min < omega_max, got {omega_min}, {omega_max}")
+    return rng.uniform(omega_min, omega_max, size)
+
+
+def half_gaussian_splittings(rng: np.random.Generator, size: int, sigma: float) -> np.ndarray:
+    """omega_M = |x| with x ~ N(0, sigma^2)."""
+    if not sigma > 0:
+        raise ValueError(f"sigma must be positive, got {sigma}")
+    return np.abs(rng.normal(0.0, sigma, size))
+
+
+def isotropic_directions(rng: np.random.Generator, size: int) -> np.ndarray:
+    """Unit vectors uniform on the sphere, shape (size, 3): cos(theta) ~ U(-1, 1), phi ~ U(0, 2 pi)."""
+    cos_t = rng.uniform(-1.0, 1.0, size)
+    phi = rng.uniform(0.0, 2.0 * np.pi, size)
+    sin_t = np.sqrt(1.0 - cos_t**2)
+    return np.stack([sin_t * np.cos(phi), sin_t * np.sin(phi), cos_t], axis=-1)
+
+
+def isotropic_quadrature(n_theta: int, n_phi: int) -> tuple[np.ndarray, np.ndarray]:
+    """Deterministic quadrature for averages over isotropic directions.
+
+    Gauss-Legendre nodes in cos(theta) and a uniform grid in phi. Returns unit vectors,
+    shape (n_theta * n_phi, 3), and weights summing to 1. The uniform phi grid integrates
+    Fourier modes exp(i k phi) exactly for 0 < |k| < n_phi.
+    """
+    x, w = np.polynomial.legendre.leggauss(n_theta)  # nodes in cos(theta), weights sum to 2
+    phi = 2.0 * np.pi * np.arange(n_phi) / n_phi
+    cos_t, ph = np.meshgrid(x, phi, indexing="ij")
+    sin_t = np.sqrt(1.0 - cos_t**2)
+    n = np.stack([sin_t * np.cos(ph), sin_t * np.sin(ph), cos_t], axis=-1).reshape(-1, 3)
+    weights = np.repeat(w / 2.0, n_phi) / n_phi
+    return n, weights
+
+
+def isotropic_coupling_matrices(directions: np.ndarray, gamma: float) -> np.ndarray:
+    """Paper 1, Eq. (24): K[..., a, x] = (gamma / 2) n_a, all other entries 0. Shape (..., 3, 3)."""
+    directions = np.asarray(directions, dtype=float)
+    if directions.shape[-1] != 3:
+        raise ValueError(f"directions must have last dimension 3, got {directions.shape}")
+    if not np.allclose(np.linalg.norm(directions, axis=-1), 1.0, rtol=0, atol=1e-12):
+        raise ValueError("directions must be unit vectors")
+    K = np.zeros(directions.shape[:-1] + (3, 3))
+    K[..., :, 0] = 0.5 * gamma * directions
+    return K
+
+
+def fixed_coupling_matrices(weights: tuple[float, float, float], gamma: float, size: int) -> np.ndarray:
+    """Paper 2, Eq. (2): K = gamma diag(w_x, w_y, w_z), repeated ``size`` times. Shape (size, 3, 3)."""
+    w = np.asarray(weights, dtype=float)
+    if w.shape != (3,):
+        raise ValueError(f"weights must be (w_x, w_y, w_z), got {weights}")
+    return np.broadcast_to(gamma * np.diag(w), (size, 3, 3)).copy()
+
+
+@dataclass(frozen=True)
+class SamplingConfig:
+    """Distribution of the parameters drawn at each reset (no defaults: set them in a config file).
+
+    splitting: 'uniform' (needs omega_min, omega_max) or 'half_gaussian' (needs sigma).
+    coupling: 'isotropic' (paper 1) or 'fixed' (paper 2, needs weights).
+    """
+
+    gamma: float
+    splitting: str
+    coupling: str
+    omega_min: float | None = None
+    omega_max: float | None = None
+    sigma: float | None = None
+    weights: tuple[float, float, float] | None = None
+
+    def __post_init__(self) -> None:
+        if not self.gamma > 0:
+            raise ValueError(f"gamma must be positive, got {self.gamma}")
+        if self.splitting == "uniform":
+            if self.omega_min is None or self.omega_max is None:
+                raise ValueError("uniform splitting needs omega_min and omega_max")
+        elif self.splitting == "half_gaussian":
+            if self.sigma is None:
+                raise ValueError("half_gaussian splitting needs sigma")
+        else:
+            raise ValueError(f"unknown splitting distribution '{self.splitting}'")
+        if self.coupling == "fixed":
+            if self.weights is None:
+                raise ValueError("fixed coupling needs weights (w_x, w_y, w_z)")
+        elif self.coupling != "isotropic":
+            raise ValueError(f"unknown coupling ensemble '{self.coupling}'")
+
+
+def draw_reset(rng: np.random.Generator, cfg: SamplingConfig, n_meters: int) -> tuple[np.ndarray, np.ndarray]:
+    """Draw splittings, shape (n_meters,), and coupling matrices, shape (n_meters, 3, 3), for one reset."""
+    if cfg.splitting == "uniform":
+        omega = uniform_splittings(rng, n_meters, cfg.omega_min, cfg.omega_max)
+    else:
+        omega = half_gaussian_splittings(rng, n_meters, cfg.sigma)
+    if cfg.coupling == "isotropic":
+        K = isotropic_coupling_matrices(isotropic_directions(rng, n_meters), cfg.gamma)
+    else:
+        K = fixed_coupling_matrices(cfg.weights, cfg.gamma, n_meters)
+    return omega, K
+
+
+def trajectory_rngs(seed: int, n_traj: int) -> list[np.random.Generator]:
+    """Independent, reproducible generators for ``n_traj`` trajectories from one seed."""
+    return [np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(n_traj)]
