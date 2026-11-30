@@ -100,7 +100,7 @@ Decisions already taken:
   with `params.json`, runnable on a cluster unchanged); final figures in `code/results/figures/`.
 - `data/`: one subfolder per run, parameters and log next to the outputs; never edited by hand.
 - `manuscript/` (LaTeX paper), `notes/` (LaTeX notes), `slides/`.
-- `overview.html`: project overview page with embedded code map; sources in `notes/overview/`.
+- `OVERVIEW.md`: project overview with math and a Mermaid code map, readable on GitHub and in the VS Code Markdown preview.
 - `Papers/`: source PDFs (read-only).
 
 ## How to run
@@ -118,61 +118,58 @@ Decisions already taken:
 - Run `pixi run test` after any change to the package; do not trust new results if a limit test fails.
 - Never edit files in `data/` by hand.
 - Record every command used to produce a result in README.md.
-- Always report uncertainties and decisions taken without being sure, in the reply to the user and in the overview's "Uncertainties and decisions" section.
-- Keep overview.html up to date: after any change to the package structure, new results or figures, or a change of status, update notes/overview/ and rebuild overview.html (see "Updating the overview" below).
+- Always report uncertainties and decisions taken without being sure, in the reply to the user and in the "Uncertainties and decisions" section of OVERVIEW.md.
+- Keep OVERVIEW.md up to date: after any change to the package structure, new results or figures, or a change of status, update it (see "Updating the overview" below).
 
 ## Updating the overview
 
-`overview.html` is one self-contained page describing the project, with an interactive code
-map. Its text is `notes/overview/overview.tex`, written following the `physics-explainer`
-skill (objective tone, physics first, motivation and approximations explicit, sources named,
-honesty rules) and rendered with the `render-latex-review-html` skill. The code map is
-generated with the `code-map` skill (architecture mode) from `notes/overview/codemap.json`
-into `notes/overview/code-map.html`. Only the sources (`overview.tex`, `codemap.json`) are
-committed; the two generated pages are git-ignored.
+`OVERVIEW.md` (project root) describes the whole project, with math and a code map. It is plain
+text, committed to git, and renders directly on GitHub (MathJax for math, native Mermaid
+diagrams) and in the VS Code Markdown preview (`Ctrl+Shift+V`, or `Ctrl+K V` side by side; math
+by the built-in KaTeX, Mermaid with the extension "Markdown Preview Mermaid Support",
+`bierner.markdown-mermaid`). The text follows the `physics-explainer` skill (objective tone,
+physics first, motivation and approximations explicit, sources named, honesty rules).
 
-Content of `overview.tex`: an `article` with `\title{Cooling with tensor networks: project
-overview}` and `\maketitle` (no author, no date). Do not load the `physics` package (KaTeX
-renders only `\ket`/`\bra` of it); define commands with `\newcommand`. Sections, adapted to
-the project as it grows: Summary (question, approach, status, main results; readable on its
-own), Physics (model, question, why it matters, conventions), Methods (numerical methods,
-control parameters, approximations and their validity), Code map (one sentence, then a
-paragraph containing only the line `CODEMAPPLACEHOLDER`), How to run (pixi tasks), Results
-(figures from `code/results/figures/` with relative paths, what they show, command and data
-folder of each), Uncertainties and decisions (every unclear point and every decision taken
-without being sure, with alternatives and reasons; resolved items marked as resolved and
-how), Open questions and further directions, References (`thebibliography`).
+Content: start with `# Cooling with tensor networks: project overview`. Sections (`##`), adapted to
+the project as it grows (add, split, merge or rename where needed): Summary (question,
+approach, status, main results; readable on its own), Physics (model, question, why it matters,
+conventions), Methods (numerical methods, control parameters, approximations and their
+validity), Code map (Mermaid diagram plus component table), How to run (pixi tasks), Results
+(figures, what they show, command and data folder of each), Uncertainties and decisions (every
+unclear point and every decision taken without being sure, with alternatives and reasons;
+resolved items marked as resolved and how), Open questions and further directions, References.
 
-Build (from the project root):
+Markdown rules (GitHub uses MathJax, VS Code uses KaTeX; write math both support):
+- Inline math `$...$`; display math `$$...$$` on its own lines, with an empty line before and after.
+- Standard LaTeX math only: no `\newcommand` or other macros, no `physics`-package commands
+  (write `\langle \psi | H | \psi \rangle`, `[A, B]`, `\mathrm{d}x` explicitly), no `\label`/`\eqref`
+  and no equation numbering: refer to equations in words. Avoid backslash-punctuation such as
+  `\,` `\{` `\|` (Markdown may eat the backslash on GitHub): use `\ `, `\lbrace`, `\lVert`.
+  No math containing `|` inside table cells.
+- Figures: `![Short description](code/results/figures/<name>.png)` with a relative path,
+  followed by a sentence saying what the figure shows. PNG or SVG, not PDF. Figures shown in
+  `OVERVIEW.md` are committed.
+- Links to code: relative links, e.g. [`sites.py`](code/cooling_tn/sites.py); a line anchor
+  (`code/cooling_tn/sites.py#L91`) jumps to the line on GitHub.
 
-```bash
-# 1. code map (code-map skill)
-node <code-map skill dir>/scripts/generate.mjs notes/overview/codemap.json notes/overview/code-map.html
-# 2. text (render-latex-review-html skill)
-python3 ~/.cache/render-latex-review-html/build_html.py notes/overview/overview.tex -o overview.html
-# 3. embed the map into the page, replacing the placeholder
-python3 - <<'EOF'
-import base64, re
-from pathlib import Path
-page = Path('overview.html').read_text()
-cm = base64.b64encode(Path('notes/overview/code-map.html').read_bytes()).decode()
-frame = ('<iframe title="Code map" style="width:100%;height:80vh;border:1px solid #999" '
-         f'src="data:text/html;base64,{cm}"></iframe>')
-page, n = re.subn(r'<p>\s*CODEMAPPLACEHOLDER\s*</p>', frame, page)
-assert n == 1, 'placeholder not found'
-Path('overview.html').write_text(page)
-EOF
-```
+Code map: read the code (package modules, notebooks, results scripts, tests) and describe it in
+two parts. (1) A Mermaid `flowchart TD` of the components and their dependencies (which modules
+import which, which notebooks and scripts call which package functions, which scripts write to
+`data/` and which read from it and produce figures); at most about 25 nodes, small modules
+grouped (the package is one subgraph); node ids are plain words, labels in double quotes.
+(2) A table with one row per component: file as a relative link, role in one line, key
+functions or classes. An interactive map can be generated on request with the `code-map` skill
+(HTML, viewed in a browser).
 
 Whenever the project changes in a way the overview describes (new or restructured package
 modules, new notebooks or results scripts, new results or figures, a change of status, new
 uncertainties or decisions, or open questions):
 
-1. Edit `notes/overview/overview.tex` with minimal changes: update the affected sections only; adapt the section structure if the project has grown in a new direction.
+1. Edit `OVERVIEW.md` with minimal changes: update the affected sections only; adapt the section structure if the project has grown in a new direction.
 2. Update "Uncertainties and decisions": add new ones, mark resolved ones.
-3. If the code structure changed, update `notes/overview/codemap.json` (re-scan the changed parts, keep the citations real) and regenerate `code-map.html`.
-4. Rebuild and re-embed (the three commands above), and check the page renders (headless screenshot if available).
-5. Commit the updated sources together with the change they describe.
+3. If the code structure changed, update the Mermaid diagram and the component table (including line anchors) from the actual code.
+4. Check the rendering if possible: validate the Mermaid block with `npx -y @mermaid-js/mermaid-cli -i <file-with-the-block>.mmd -o <out>.svg` (in a cloud container pass a puppeteer config with `"executablePath": "/opt/pw-browsers/chromium"` and `"args": ["--no-sandbox"]` via `-p`), and render the formulas with KaTeX if available; otherwise ask the user to glance at the preview.
+5. Commit `OVERVIEW.md` together with the change it describes.
 
 ## Status
 

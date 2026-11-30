@@ -11,9 +11,10 @@ time grows with system size (N = 20-100 in 1D, later 2D) and how it depends on t
 coupling strength, the interaction time, the splitting distribution, frustration and
 lattice geometry.
 
-The project overview, with the physics, the methods, the status, the open uncertainties and
-an interactive code map, is `overview.html` (generated, not committed; build it as described
-in `AGENTS.md`, "Updating the overview").
+The project overview, with the physics, the methods, the status, the results, the open
+uncertainties and a code map, is [`OVERVIEW.md`](OVERVIEW.md). It renders on GitHub; in VS Code,
+open the Markdown preview (`Ctrl+Shift+V`); the Mermaid code map there needs the extension
+"Markdown Preview Mermaid Support" (`bierner.markdown-mermaid`).
 
 ## Setup
 

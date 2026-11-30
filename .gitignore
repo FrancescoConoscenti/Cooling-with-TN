@@ -27,7 +27,3 @@ __pycache__/
 !data/**/*.log
 data/**/*.h5
 data/**/*.npz
-
-# Generated pages: only their sources in notes/overview/ are committed
-overview.html
-notes/overview/code-map.html
