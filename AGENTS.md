@@ -21,7 +21,9 @@ over trajectories. Averaged map: rho_S -> Tr_M[U(t_M) (rho_S (x) |0><0|_M) U(t_M
 (paper 1, Eqs. 2-5).
 
 - omega_M > 0 (positivity sets the direction of energy flow): uniform on [omega_min, omega_max]
-  with omega_max ~ ||H_S|| (or 10 J), or half-Gaussian.
+  with omega_max ~ ||H_S|| (or 10 J), or half-Gaussian. ||H_S|| in the windows of paper 1 is
+  read as the spectral width E_max - E0 (the spectral radius is excluded by paper 1, Figs. 4d
+  and 5; the sum of the term norms fits about as well; notebook 03).
 - Coupling ensembles: paper 1, isotropic, H_SM = (gamma/2) (n.sigma) (x) tau_x with ONE unit
   vector n per reset, uniform on the sphere and shared by all meters, as in the reference
   implementation (`sampling` ensemble 'isotropic_shared'; 'isotropic_independent' draws one
@@ -79,10 +81,13 @@ Decisions already taken:
 ## Checks (`code/cooling_tn/tests/test_limits.py`)
 
 - (a) merged site: operators Hermitian, kron ordering, tau_z|down> = -|down>; tenpy merged
-  model equals the dense H_S (x) 1_M; initial state.
+  model equals the dense H_S (x) 1_M; initial state; square-lattice bonds (3 x 2 has 7 bonds,
+  Ly = 1 is the chain) and heisenberg_lattice on chain bonds equals heisenberg_chain.
 - (b) omega_M samples non-negative and bounded; same seed gives identical draws; isotropic
   directions and quadrature have the moments of the uniform sphere; 'isotropic_shared' gives
-  all meters the same direction in one reset, 'isotropic_independent' different ones.
+  all meters the same direction in one reset, 'isotropic_independent' different ones; the
+  inverse-CDF map from the unit cube (quasi-Monte Carlo) gives the right splittings and
+  directions, and Sobol points reproduce the sphere moments.
 - (c) gamma = 0: <H_S> conserved, meters stay down, rho_S evolves with H_S only.
 - (d) reset: Kraus completeness; channel = Tr_M[rho] (x) |down><down|; measure-and-reset
   samples average to the channel (both meter layouts); trajectory average of a full
@@ -90,10 +95,12 @@ Decisions already taken:
   implementation (N = 3 XYZ chain, seed 1, data in `tests/data/`) to 1e-9.
 - (e) single qubit: XX probabilities equal Eqs. (C37)-(C39) of paper 1; averaged-map fixed
   point equals H/(C+H); Eq. (20) within 3% for broad omega_M; Eq. (31) with the isotropic
-  average 2/3 within 1%.
+  average 2/3 within 1%; the quasi-Monte Carlo stationary energy (used for the many-body
+  averaged maps) equals the quadrature value within 1%.
 - (f) Delta_sp = 2.134 J for paper 1's N = 4 chain; DMRG equals ED for E0, ||H_S|| and the
   gap (TFIM N = 10, XXZ N = 12).
-- (g) fidelity bound 1 - Tr(P0 rho) <= E_S(rho)/Delta_sp, tight on the two lowest levels.
+- (g) fidelity bound 1 - Tr(P0 rho) <= E_S(rho)/Delta_sp, tight on the two lowest levels;
+  trace distance.
 - (h) TODO (needs TEBD engine): TEBD trajectory with fixed draws equals the dense one for
   N <= 6; trajectory average equals the averaged map for N <= 4.
 - (i) TODO (needs TEBD engine): reproduce paper 1, Fig. 5 and paper 2, Fig. 4b.
@@ -108,6 +115,8 @@ Decisions already taken:
 - `code/results/`: scripts for longer production runs (parameters from command line or config
   file, logging to console and to a log file in the run folder, outputs in `data/<run-name>/`
   with `params.json`, runnable on a cluster unchanged); final figures in `code/results/figures/`.
+  `many_body_trajectories.py` runs pure-state trajectories (dense, N <= 6) in parallel from a
+  YAML config in `code/results/configs/`.
 - `data/`: one subfolder per run, parameters and log next to the outputs; never edited by hand.
 - `notes/`: LaTeX notes and explanations (created when the first note is written).
 - `OVERVIEW.md`: project overview with math and a Mermaid code map, readable on GitHub and in the VS Code Markdown preview.
@@ -120,7 +129,8 @@ Decisions already taken:
 - `pixi install`: create the environment from `pixi.lock`
 - `pixi run test`: run the tests
 - `pixi run lab`: open the first-results notebooks
-- No results scripts yet.
+- `pixi run trajectories --config code/results/configs/<name>.yml --workers 4`: pure-state
+  trajectories for one configuration, written to `data/<run_name>/` (refuses to overwrite).
 
 ## Rules
 
@@ -198,10 +208,21 @@ uncertainties or decisions, or open questions):
 - Resolved for this code: the published curves of paper 1, Fig. 2b match this code only with
   gamma -> gamma/2, and the reference implementation run on one qubit gives this code's values,
   so the factor of two is in the published figure. gamma is defined by the reference
-  implementation; compare many-body results with it, not with paper 1, Figs. 4-7, whose
-  convention is unknown (question for the authors).
-- Not yet written: the TEBD trajectory loop (`protocol.run_trajectory`, stub), results
-  scripts, next-nearest-neighbour and 2D models. Tests (h) and (i) are skipped until then.
+  implementation.
+- Many-body results (`code/simulations/03_many_body.ipynb`, dense, N = 3-6): paper 1, Fig. 4d
+  reproduced within 2% (window = 1.1 x spectral width); Fig. 4a-c reproduced at gamma/sqrt(2)
+  (not at gamma or gamma/2; independent directions do not explain it); Fig. 5 plateaus within 2%
+  at gamma as stated; Fig. 7b (XXZ chain, N = 6) not reproduced: the mean of 56 trajectories
+  cools ~3x more slowly than the published curve at early times (gamma/2 slower still), open; XXZ on the 2 x 3 square lattice cools in the same way (4 of 8
+  trajectories reach the ground state within 2e4/J).
+- Open (question for the authors): the normalization of gamma differs between the figures of
+  paper 1 (Fig. 2: gamma/2, Fig. 4a-c: gamma/sqrt(2), Fig. 5: gamma; Fig. 7b cools ~3x faster
+  than this code at gamma); compare with a
+  published figure only at its own normalization. The norm in the omega_M window (spectral width
+  or sum of term norms) and the number of realizations behind Figs. 5 and 7 are not stated.
+- Not yet written: the TEBD trajectory loop (`protocol.run_trajectory`, stub),
+  next-nearest-neighbour models, 2D models beyond the dense square-lattice Heisenberg model.
+  Tests (h) and (i) are skipped until then.
 - Open questions: meter layout for the main study (every site or k edge meters); definition
   of "cooled" (energy threshold eps or fidelity threshold); whether hardware noise (T1, T2,
   finite meter temperature) enters a feasibility study; entanglement growth during the

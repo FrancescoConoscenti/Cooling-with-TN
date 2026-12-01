@@ -1,0 +1,11 @@
+2026-12-01 13:32:45,268 INFO run fig7b_xxz_chain_halfgamma: heisenberg(N=6,J=(1.0,1.0,1.4)), 6 meters, 8 trajectories x 250 collisions, t_M = 80, 4 workers
+2026-12-01 13:32:45,268 INFO E0 = -11.3511060563, gap = 1.803099, ||H_S|| = 11.351106
+2026-12-01 13:38:41,870 INFO trajectory 3 done (1/8), final excess energy 9.31907, elapsed 357 s
+2026-12-01 13:38:54,730 INFO trajectory 0 done (2/8), final excess energy 16.47208, elapsed 369 s
+2026-12-01 13:39:02,916 INFO trajectory 1 done (3/8), final excess energy 9.31817, elapsed 378 s
+2026-12-01 13:39:05,829 INFO trajectory 2 done (4/8), final excess energy 0.00026, elapsed 381 s
+2026-12-01 13:44:46,191 INFO trajectory 4 done (5/8), final excess energy 18.35105, elapsed 721 s
+2026-12-01 13:44:59,684 INFO trajectory 7 done (6/8), final excess energy 18.35099, elapsed 734 s
+2026-12-01 13:45:15,722 INFO trajectory 6 done (7/8), final excess energy 16.47407, elapsed 750 s
+2026-12-01 13:45:25,171 INFO trajectory 5 done (8/8), final excess energy 5.87910, elapsed 760 s
+2026-12-01 13:45:25,180 INFO mean excess energy at t = 20000: 11.77060 (std 6.28595); written to data/fig7b_xxz_chain_halfgamma

@@ -1,0 +1,11 @@
+2026-12-01 13:45:26,689 INFO run fig7_xxz_square_2x3: heisenberg_square_3x2(J=(1.0,1.0,1.4)), 6 meters, 8 trajectories x 250 collisions, t_M = 80, 4 workers
+2026-12-01 13:45:26,689 INFO E0 = -14.3003205980, gap = 2.586515, ||H_S|| = 14.300321
+2026-12-01 13:52:47,707 INFO trajectory 1 done (1/8), final excess energy 10.89904, elapsed 441 s
+2026-12-01 13:52:48,953 INFO trajectory 3 done (2/8), final excess energy 7.44051, elapsed 442 s
+2026-12-01 13:52:57,078 INFO trajectory 2 done (3/8), final excess energy 4.38619, elapsed 450 s
+2026-12-01 13:53:01,122 INFO trajectory 0 done (4/8), final excess energy 0.00005, elapsed 454 s
+2026-12-01 14:00:34,987 INFO trajectory 6 done (5/8), final excess energy 9.53433, elapsed 908 s
+2026-12-01 14:00:37,774 INFO trajectory 5 done (6/8), final excess energy 0.01907, elapsed 911 s
+2026-12-01 14:00:49,384 INFO trajectory 4 done (7/8), final excess energy 0.00027, elapsed 923 s
+2026-12-01 14:01:12,096 INFO trajectory 7 done (8/8), final excess energy 0.00004, elapsed 945 s
+2026-12-01 14:01:12,106 INFO mean excess energy at t = 20000: 4.03494 (std 4.38815); written to data/fig7_xxz_square_2x3

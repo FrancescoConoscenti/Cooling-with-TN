@@ -1,0 +1,12 @@
+# Paper 1, Fig. 7b, Heisenberg XXZ chain, early times only: the parameters of fig7b_xxz_chain.yml
+# (J_a = (J, J, 1.4 J), N = 6, OBC, t_M = 80/J, gamma = 0.03 J, omega_M uniform on [0, 10 J], all spins up),
+# with more trajectories and a shorter time range: 64 collisions = 5120 / J, which covers the published
+# crossings of <H_S> = 0, -5 J and -8 J. Independent seed, so the trajectories are independent of that run.
+run_name: fig7b_xxz_chain_early
+model: {kind: heisenberg_chain, N: 6, Jx: 1.0, Jy: 1.0, Jz: 1.4}
+meter_sites: [0, 1, 2, 3, 4, 5]
+sampling: {gamma: 0.03, splitting: uniform, omega_min: 0.0, omega_max: 10.0, coupling: isotropic_shared}
+t_M: 80.0
+n_collisions: 64
+n_trajectories: 48
+seed: 20261203
