@@ -10,6 +10,8 @@ Letters (a)-(i) follow the list of checks in AGENTS.md. Tests (h) and (i) need t
 trajectory engine (protocol.run_trajectory) and are skipped until it exists.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from tenpy.algorithms.exact_diag import ExactDiag
@@ -91,7 +93,7 @@ def test_dense_batch_hamiltonian_equals_sparse():
     rng = np.random.default_rng(2)
     H = models.heisenberg_chain(2, 1.0, 1.2, 0.7)
     Hm = exact.merged_system_hamiltonian(H)
-    cfg = sampling.SamplingConfig(gamma=0.2, splitting="uniform", coupling="isotropic", omega_min=0.0, omega_max=5.0)
+    cfg = sampling.SamplingConfig(gamma=0.2, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=5.0)
     omega, K = sampling.draw_reset(rng, cfg, 2)
     dense = exact.collision_hamiltonians_dense(Hm, 2, [0, 1], omega[None], K[None])[0]
     np.testing.assert_allclose(dense, exact.collision_hamiltonian(Hm, 2, [0, 1], omega, K).toarray(), rtol=0, atol=1e-14)
@@ -115,7 +117,7 @@ def test_splittings_positive_and_bounded():
 
 def test_same_seed_same_draws():
     """(b) Reproducibility: the same seed gives bit-identical draws; different trajectories differ."""
-    cfg = sampling.SamplingConfig(gamma=0.03, splitting="uniform", coupling="isotropic", omega_min=0.0, omega_max=10.0)
+    cfg = sampling.SamplingConfig(gamma=0.03, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=10.0)
     draws = []
     for _ in range(2):
         rngs = sampling.trajectory_rngs(seed=1234, n_traj=3)
@@ -124,6 +126,20 @@ def test_same_seed_same_draws():
         np.testing.assert_array_equal(o1, o2)
         np.testing.assert_array_equal(K1, K2)
     assert not np.array_equal(draws[0][0][0], draws[0][1][0])
+
+
+def test_shared_and_independent_directions():
+    """(b) 'isotropic_shared' (reference implementation) gives all meters the same coupling matrix
+    in one reset; 'isotropic_independent' gives different ones. Both have K[:, x] = (gamma/2) n with
+    |n| = 1 and all other entries zero (paper 1, Eq. 24)."""
+    rng = np.random.default_rng(10)
+    for coupling in ("isotropic_shared", "isotropic_independent"):
+        cfg = sampling.SamplingConfig(gamma=0.2, splitting="uniform", coupling=coupling, omega_min=0.0, omega_max=5.0)
+        _, K = sampling.draw_reset(rng, cfg, 4)
+        np.testing.assert_allclose(np.linalg.norm(K[:, :, 0], axis=1), 0.1, rtol=1e-14)
+        assert np.all(K[:, :, 1:] == 0)
+        same = all(np.array_equal(K[0], K[j]) for j in range(1, 4))
+        assert same == (coupling == "isotropic_shared")
 
 
 def test_isotropic_directions_moments():
@@ -250,7 +266,7 @@ def test_trajectory_average_equals_collision_channel():
     N = 2
     H = models.heisenberg_chain(N, 1.0, 1.2, 0.7)
     Hm = exact.merged_system_hamiltonian(H)
-    cfg = sampling.SamplingConfig(gamma=0.5, splitting="uniform", coupling="isotropic", omega_min=0.0, omega_max=6.0)
+    cfg = sampling.SamplingConfig(gamma=0.5, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=6.0)
     omega, K = sampling.draw_reset(rng, cfg, N)
     t_M = 3.0
     psi_S = random_state(rng, 2**N)
@@ -271,6 +287,41 @@ def test_trajectory_average_equals_collision_channel():
     mean = acc / n_samples
     se = np.sqrt(np.maximum(acc2 / n_samples - np.abs(mean) ** 2, 0.0) / n_samples)
     assert np.all(np.abs(mean - rho_exact) <= 5 * se + 1e-12)
+
+
+REFERENCE_DATA = Path(__file__).parent / "data" / "reference_N3_seed1_mean.txt"
+
+
+def test_matches_reference_implementation():
+    """(d) The dense channel evolution reproduces the reference implementation
+    code/reference/Passive_cooling_stochastic_directions.py (Python port of the Mathematica notebook
+    Passive_cooling_stochastic_directions.nb) for its own parameters: open XYZ chain N = 3,
+    J = (1, 1.2, 0.7), one meter per site, coupling (gamma/2)(n.sigma) tau_x with gamma = 0.08 and one
+    direction per reset shared by all meters, omega_M uniform on [0, 10], t_M = 30, 400 collisions,
+    mean over 10 random schedules drawn from one generator with seed 1.
+
+    Reference data: lista1Mean_seed1.txt written by
+    `python code/reference/Passive_cooling_stochastic_directions.py --seed 1 --outdir <dir>`.
+    The random numbers are the same, so the agreement is exact up to rounding (observed 2e-12).
+    """
+    ref = np.loadtxt(REFERENCE_DATA)
+    N, n_coll, n_sched, t_M = 3, 400, 10, 30.0
+    H = models.heisenberg_chain(N, 1.0, 1.2, 0.7)
+    Hs = exact.system_hamiltonian(H).toarray()
+    E0 = reference.ed_lowest_energies(H, 1)[0]
+    cfg = sampling.SamplingConfig(gamma=0.08, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=10.0)
+    rng = np.random.default_rng(1)  # one stream for all schedules, as in the reference
+    rho0 = np.zeros((2**N, 2**N), dtype=complex)
+    rho0[0, 0] = 1.0  # all system spins up
+    energies = []
+    for _ in range(n_sched):
+        draws = [sampling.draw_reset(rng, cfg, N) for _ in range(n_coll)]
+        omega = np.array([o for o, _ in draws])
+        K = np.array([k for _, k in draws])
+        rhos = exact.channel_trajectory(H, range(N), omega, K, t_M, rho0, chunk_size=100)
+        energies.append(np.einsum("nij,ji->n", rhos, Hs).real - E0)
+    np.testing.assert_allclose(ref[:, 0], t_M * np.arange(n_coll + 1), rtol=1e-14)
+    np.testing.assert_allclose(np.mean(energies, axis=0), ref[:, 1], rtol=0, atol=1e-9)
 
 
 # ----------------------------------------------------------------------------------------

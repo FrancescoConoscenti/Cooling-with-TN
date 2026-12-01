@@ -41,10 +41,15 @@ Package `cooling_tn` (in `code/cooling_tn/`):
 |---|---|
 | `sites.py` | merged system+meter site (d = 4), local operators, reset Kraus operators |
 | `models.py` | system Hamiltonians as Pauli-term lists; tenpy models on qubit or merged sites |
-| `sampling.py` | meter splittings, coupling ensembles of papers 1 and 2, seeded generators |
-| `exact.py` | dense simulator for validation and exact single-qubit results |
+| `sampling.py` | meter splittings, coupling ensembles of papers 1 and 2 (one direction shared by all meters, as in the reference implementation, or one per meter), seeded generators |
+| `exact.py` | dense simulator for validation (collisions, resets, channel trajectories, averaged map) and exact single-qubit results |
 | `reference.py` | E0, spectral gap and spectral norm from ED and DMRG |
 | `protocol.py` | MPS trajectory protocol: configuration (TEBD loop not written yet) |
+
+The reference implementation of the protocol, a Python port of the Mathematica notebook
+`Passive_cooling_stochastic_directions.nb`, is `code/reference/Passive_cooling_stochastic_directions.py`;
+the package reproduces it exactly (test (d) in `test_limits.py`). Run it with an explicit seed and
+output folder, e.g. `pixi run python code/reference/Passive_cooling_stochastic_directions.py --seed 1 --outdir data/reference_seed1`.
 
 ## Results log
 
@@ -52,4 +57,5 @@ For each result: the exact command and the data folder it came from.
 
 | result | command | data |
 |---|---|---|
-| Paper 1, Fig. 2: single-qubit steady state vs gamma and t_M (structure reproduced; published Fig. 2b matched only with gamma -> gamma/2, see notebook Section 5), with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01_single_qubit_exact.ipynb` | none (deterministic, stored in the notebook outputs) |
+| Paper 1, Fig. 2: single-qubit steady state vs gamma and t_M (structure reproduced; published Fig. 2b matched only with gamma -> gamma/2, see notebook Section 5; the reference implementation gives this code's values, notebook 02), with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01_single_qubit_exact.ipynb` | none (deterministic, stored in the notebook outputs) |
+| Check against the reference implementation (N = 3 reproduced to 1e-12; single qubit with the reference code; shared vs per-meter directions), with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_reference_implementation.ipynb` | none (seeded, stored in the notebook outputs) |

@@ -9,8 +9,17 @@ interchanged, paper 1 Sec. II C). Two distributions are used in the papers:
 
 Coupling ensembles, written as a 3x3 matrix K with H_SM = sum_{a,b} K[a, b] sigma_a (x) tau_b
 on each merged site (see ``sites.onsite_meter_hamiltonian``):
-- 'isotropic' (paper 1, Eq. 24): H_SM = (gamma/2) (n . sigma) (x) tau_x with the unit
-  vector n uniform on the Bloch sphere, i.e. K[:, x] = (gamma/2) n, other entries 0.
+- 'isotropic_shared' (paper 1, Eq. 24, as in the reference implementation
+  ``code/reference/Passive_cooling_stochastic_directions.py``): H_SM = (gamma/2) (n . sigma) (x) tau_x
+  with ONE unit vector n, uniform on the Bloch sphere, drawn per reset and shared by all
+  meters; K[:, x] = (gamma/2) n, other entries 0. The draws consume the generator in the
+  order of the reference implementation (splittings, then cos(theta), then phi), so the same
+  seed reproduces its runs exactly.
+- 'isotropic_independent': the same coupling with an independent direction per meter (the
+  reading of paper 1, Sec. III A, "A_i ... independently and identically distributed").
+  To second order in gamma both isotropic ensembles give the same averaged map, because
+  cross terms between two meters contain <down|tau_x|down> = 0 (derived here, not in the
+  papers); they differ from order gamma^4 on.
 - 'fixed' (paper 2, Eq. 2): H_int = gamma sum_a w_a sigma_a (x) tau_a, i.e. K = gamma diag(w).
 Note the factor 1/2 in paper 1 that is absent in paper 2: gamma has a different meaning
 in the two papers, and each ensemble keeps the convention of its paper.
@@ -88,7 +97,9 @@ class SamplingConfig:
     """Distribution of the parameters drawn at each reset (no defaults: set them in a config file).
 
     splitting: 'uniform' (needs omega_min, omega_max) or 'half_gaussian' (needs sigma).
-    coupling: 'isotropic' (paper 1) or 'fixed' (paper 2, needs weights).
+    coupling: 'isotropic_shared' (paper 1 as in the reference implementation: one direction
+    per reset for all meters), 'isotropic_independent' (one direction per meter) or 'fixed'
+    (paper 2, needs weights).
     """
 
     gamma: float
@@ -113,7 +124,7 @@ class SamplingConfig:
         if self.coupling == "fixed":
             if self.weights is None:
                 raise ValueError("fixed coupling needs weights (w_x, w_y, w_z)")
-        elif self.coupling != "isotropic":
+        elif self.coupling not in ("isotropic_shared", "isotropic_independent"):
             raise ValueError(f"unknown coupling ensemble '{self.coupling}'")
 
 
@@ -123,7 +134,10 @@ def draw_reset(rng: np.random.Generator, cfg: SamplingConfig, n_meters: int) -> 
         omega = uniform_splittings(rng, n_meters, cfg.omega_min, cfg.omega_max)
     else:
         omega = half_gaussian_splittings(rng, n_meters, cfg.sigma)
-    if cfg.coupling == "isotropic":
+    if cfg.coupling == "isotropic_shared":
+        n = isotropic_directions(rng, 1)  # one direction for all meters
+        K = isotropic_coupling_matrices(np.repeat(n, n_meters, axis=0), cfg.gamma)
+    elif cfg.coupling == "isotropic_independent":
         K = isotropic_coupling_matrices(isotropic_directions(rng, n_meters), cfg.gamma)
     else:
         K = fixed_coupling_matrices(cfg.weights, cfg.gamma, n_meters)

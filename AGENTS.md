@@ -22,9 +22,12 @@ over trajectories. Averaged map: rho_S -> Tr_M[U(t_M) (rho_S (x) |0><0|_M) U(t_M
 
 - omega_M > 0 (positivity sets the direction of energy flow): uniform on [omega_min, omega_max]
   with omega_max ~ ||H_S|| (or 10 J), or half-Gaussian.
-- Coupling ensembles: paper 1, isotropic, H_SM = (gamma/2) (n.sigma) (x) tau_x with n uniform
-  on the sphere; paper 2, fixed, H_SM = gamma sum_a w_a sigma_a (x) tau_a. gamma differs by a
-  factor 2 between the papers; each ensemble keeps the convention of its paper.
+- Coupling ensembles: paper 1, isotropic, H_SM = (gamma/2) (n.sigma) (x) tau_x with ONE unit
+  vector n per reset, uniform on the sphere and shared by all meters, as in the reference
+  implementation (`sampling` ensemble 'isotropic_shared'; 'isotropic_independent' draws one
+  direction per meter, same averaged map to O(gamma^2)); paper 2, fixed,
+  H_SM = gamma sum_a w_a sigma_a (x) tau_a. gamma differs by a factor 2 between the papers;
+  each ensemble keeps the convention of its paper.
 - Meter layouts: one meter per site (paper 1) or meters on the last k sites (paper 2).
 - Cooling limit ~ max(gamma, 1/t_M): weak coupling and long interaction times give an
   effective rotating-wave approximation. Single qubit, fixed XX coupling and broad uniform
@@ -43,6 +46,11 @@ Models: TFIM and XYZ/XXZ/XY Heisenberg chains (implemented); then ANNNI, Majumda
 J1-J2, 2D TFIM/Heisenberg.
 
 Decisions already taken:
+- The reference implementation of the protocol is
+  `code/reference/Passive_cooling_stochastic_directions.py` (Python port of the Mathematica
+  notebook Passive_cooling_stochastic_directions.nb). cooling_tn reproduces it with the same
+  random numbers (test (d)); when the papers and the reference implementation differ, the
+  reference implementation defines the protocol.
 - System qubit i and meter i are merged into one site of dimension d = 4: meter terms are
   on-site, so a nearest-neighbour H_S stays nearest-neighbour and TEBD applies.
 - Pure-state MPS quantum trajectories are the default. The meter reset is unravelled as:
@@ -73,11 +81,13 @@ Decisions already taken:
 - (a) merged site: operators Hermitian, kron ordering, tau_z|down> = -|down>; tenpy merged
   model equals the dense H_S (x) 1_M; initial state.
 - (b) omega_M samples non-negative and bounded; same seed gives identical draws; isotropic
-  directions and quadrature have the moments of the uniform sphere.
+  directions and quadrature have the moments of the uniform sphere; 'isotropic_shared' gives
+  all meters the same direction in one reset, 'isotropic_independent' different ones.
 - (c) gamma = 0: <H_S> conserved, meters stay down, rho_S evolves with H_S only.
 - (d) reset: Kraus completeness; channel = Tr_M[rho] (x) |down><down|; measure-and-reset
   samples average to the channel (both meter layouts); trajectory average of a full
-  collision equals the Kraus channel.
+  collision equals the Kraus channel; the dense channel evolution reproduces the reference
+  implementation (N = 3 XYZ chain, seed 1, data in `tests/data/`) to 1e-9.
 - (e) single qubit: XX probabilities equal Eqs. (C37)-(C39) of paper 1; averaged-map fixed
   point equals H/(C+H); Eq. (20) within 3% for broad omega_M; Eq. (31) with the isotropic
   average 2/3 within 1%.
@@ -101,6 +111,8 @@ Decisions already taken:
 - `data/`: one subfolder per run, parameters and log next to the outputs; never edited by hand.
 - `manuscript/` (LaTeX paper), `notes/` (LaTeX notes), `slides/`.
 - `OVERVIEW.md`: project overview with math and a Mermaid code map, readable on GitHub and in the VS Code Markdown preview.
+- `code/reference/`: the reference implementation of the protocol (read-only; run it with
+  `--seed` and `--outdir`, otherwise it writes next to itself).
 - `Papers/`: source PDFs (read-only).
 
 ## How to run
@@ -180,10 +192,14 @@ uncertainties or decisions, or open questions):
 - First results: `code/simulations/01_single_qubit_exact.ipynb` reproduces the structure of
   paper 1, Fig. 2 (single-qubit steady state vs gamma and t_M) with the dense simulator; the
   t_M-limited plateaus agree with the published curves within 3%.
-- Unresolved: the published curves of paper 1, Fig. 2b match this code only with gamma -> gamma/2,
-  although the code reproduces the paper's exact formulas for H_SM = (gamma/2) sigma tau_x
-  (Eqs. C37-C39, 20). Possibly the numerics behind Fig. 2 used (gamma/4) sigma tau_x. To be
-  clarified with the authors before comparing many-body results with paper 1, Figs. 4-7.
+- Checked against the reference implementation (`code/simulations/02_reference_implementation.ipynb`):
+  same random numbers give the same N = 3 run to 1.7e-12; the only protocol difference was the
+  shared coupling direction, now the 'isotropic_shared' ensemble (used from now on).
+- Resolved for this code: the published curves of paper 1, Fig. 2b match this code only with
+  gamma -> gamma/2, and the reference implementation run on one qubit gives this code's values,
+  so the factor of two is in the published figure. gamma is defined by the reference
+  implementation; compare many-body results with it, not with paper 1, Figs. 4-7, whose
+  convention is unknown (question for the authors).
 - Not yet written: the TEBD trajectory loop (`protocol.run_trajectory`, stub), results
   scripts, next-nearest-neighbour and 2D models. Tests (h) and (i) are skipped until then.
 - Open questions: meter layout for the main study (every site or k edge meters); definition

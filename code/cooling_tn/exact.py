@@ -311,6 +311,45 @@ def collision_superoperators(H_batch: np.ndarray, t: float, N: int) -> np.ndarra
     return system_superoperator(kraus_from_columns(U[..., meters_down_columns(N)], N))
 
 
+def channel_trajectory(
+    H: SpinHamiltonian,
+    meter_sites: Sequence[int],
+    omega_M: np.ndarray,
+    K: np.ndarray,
+    t_M: float,
+    rho_S0: np.ndarray,
+    chunk_size: int,
+) -> np.ndarray:
+    """System density matrix after each collision of one random schedule (paper 1, Eq. 4).
+
+    rho_S(n) = V(r_n) ... V(r_1) rho_S(0) for the draws ``omega_M`` (n, k) and ``K`` (n, k, 3, 3);
+    each collision starts with all meters in |down>, since they are reset after every collision.
+    This is the procedure of the reference implementation (one density matrix per random
+    schedule, averaged over schedules afterwards). Superoperators are computed in batches of
+    ``chunk_size`` collisions. Returns shape (n + 1, 2**N, 2**N); entry 0 is ``rho_S0``.
+    """
+    N = H.N
+    d = 2**N
+    omega_M = np.asarray(omega_M, dtype=float)
+    K = np.asarray(K, dtype=float)
+    n = omega_M.shape[0]
+    if rho_S0.shape != (d, d) or abs(np.trace(rho_S0) - 1.0) > 1e-12:
+        raise ValueError(f"rho_S0 must be a normalized ({d}, {d}) density matrix")
+    if K.shape[0] != n:
+        raise ValueError(f"{n} splittings but {K.shape[0]} coupling sets")
+    Hm = merged_system_hamiltonian(H)
+    rhos = np.empty((n + 1, d, d), dtype=complex)
+    rhos[0] = rho_S0
+    vec = np.asarray(rho_S0, dtype=complex).reshape(-1)
+    for start in range(0, n, chunk_size):
+        sl = slice(start, start + chunk_size)
+        S = collision_superoperators(collision_hamiltonians_dense(Hm, N, meter_sites, omega_M[sl], K[sl]), t_M, N)
+        for j, S_j in enumerate(S):
+            vec = S_j @ vec
+            rhos[start + j + 1] = vec.reshape(d, d)
+    return rhos
+
+
 def averaged_system_channels(H_batch: np.ndarray, weights: np.ndarray, t_values: Sequence[float], N: int) -> np.ndarray:
     """sum_n weights[n] S_n(t) for each t in ``t_values`` (paper 1, Eq. 3, as a quadrature).
 
