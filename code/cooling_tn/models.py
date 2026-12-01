@@ -89,6 +89,40 @@ def heisenberg_chain(N: int, Jx: float, Jy: float, Jz: float) -> SpinHamiltonian
     return SpinHamiltonian(f"heisenberg(N={N},J=({Jx},{Jy},{Jz}))", N, tuple(terms))
 
 
+def square_lattice_bonds(Lx: int, Ly: int) -> tuple[tuple[int, int], ...]:
+    """Nearest-neighbour bonds of an Lx x Ly square lattice with open boundaries.
+
+    Site (x, y) has index x * Ly + y (column by column, so that Ly = 1 gives a chain in order).
+    """
+    if Lx < 1 or Ly < 1:
+        raise ValueError(f"lattice sizes must be positive, got {Lx} x {Ly}")
+    bonds = []
+    for x in range(Lx):
+        for y in range(Ly):
+            i = x * Ly + y
+            if x + 1 < Lx:
+                bonds.append((i, (x + 1) * Ly + y))
+            if y + 1 < Ly:
+                bonds.append((i, i + 1))
+    return tuple(bonds)
+
+
+def heisenberg_lattice(N: int, bonds: tuple[tuple[int, int], ...], Jx: float, Jy: float, Jz: float, name: str) -> SpinHamiltonian:
+    """H = sum_<ij> [Jx X_i X_j + Jy Y_i Y_j + Jz Z_i Z_j] over the given bonds (paper 1, Eq. 22 on a graph).
+
+    Bonds that are not nearest neighbours in the site order are allowed (2D lattices): the dense
+    backend handles them, the tenpy backend refuses them.
+    """
+    terms = []
+    for i, j in bonds:
+        if i == j:
+            raise ValueError(f"bond ({i}, {j}) connects a site to itself")
+        for p, Ja in zip("XYZ", (Jx, Jy, Jz)):
+            if Ja != 0:
+                terms.append(PauliTerm(Ja, ((i, p), (j, p))))
+    return SpinHamiltonian(f"{name}(J=({Jx},{Jy},{Jz}))", N, tuple(terms))
+
+
 def tfim_chain(N: int, J: float, g: float) -> SpinHamiltonian:
     """H = g sum_i Z_i - J sum_i X_i X_{i+1}, OBC (paper 1, Eq. 27 at J_NNN = 0; paper 2, Fig. 4)."""
     terms = [PauliTerm(g, ((i, "Z"),)) for i in range(N) if g != 0]

@@ -1,0 +1,11 @@
+# Paper 1, Fig. 7b, Heisenberg XXZ chain: J_a = (J, J, lambda J), lambda = 1.4, N = 6, OBC,
+# t_M = 80/J, gamma = 0.03 J, omega_M uniform on [0, 10 J], initial state all spins up.
+# 250 collisions = 2e4 / J, the time range of the figure.
+run_name: fig7b_xxz_chain
+model: {kind: heisenberg_chain, N: 6, Jx: 1.0, Jy: 1.0, Jz: 1.4}
+meter_sites: [0, 1, 2, 3, 4, 5]
+sampling: {gamma: 0.03, splitting: uniform, omega_min: 0.0, omega_max: 10.0, coupling: isotropic_shared}
+t_M: 80.0
+n_collisions: 250
+n_trajectories: 8
+seed: 20261201

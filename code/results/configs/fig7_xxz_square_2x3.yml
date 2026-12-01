@@ -1,0 +1,12 @@
+# Heisenberg XXZ model on the 2 x 3 square lattice (open boundaries, 7 bonds), with the
+# parameters of the XXZ chain of paper 1, Fig. 7b: lambda = 1.4, t_M = 80/J, gamma = 0.03 J,
+# omega_M uniform on [0, 10 J], initial state all spins up. Not in the paper (Fig. 7c uses the
+# TFIM on 2D configurations); checked only against the exact ground-state energy.
+run_name: fig7_xxz_square_2x3
+model: {kind: heisenberg_square, Lx: 3, Ly: 2, Jx: 1.0, Jy: 1.0, Jz: 1.4}
+meter_sites: [0, 1, 2, 3, 4, 5]
+sampling: {gamma: 0.03, splitting: uniform, omega_min: 0.0, omega_max: 10.0, coupling: isotropic_shared}
+t_M: 80.0
+n_collisions: 250
+n_trajectories: 8
+seed: 20261202

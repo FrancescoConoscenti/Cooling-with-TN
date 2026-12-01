@@ -21,6 +21,7 @@ Contents:
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from functools import lru_cache
 
 import numpy as np
 import scipy.sparse as sp
@@ -73,12 +74,30 @@ def meter_operators(N: int, meter_sites: Sequence[int]) -> tuple[list[sp.csr_mat
     """Operators multiplying the random parameters on the merged register.
 
     Returns ``tau_z[j]`` (meter of site meter_sites[j]) and ``coupling[j][a][b]`` =
-    sigma_a (x) tau_b on that site, with a, b indexing ``AXES`` = (X, Y, Z).
+    sigma_a (x) tau_b on that site, with a, b indexing ``AXES`` = (X, Y, Z). Cached: the
+    returned matrices are shared between calls and must not be modified in place.
     """
-    sites = _check_meter_sites(N, meter_sites)
+    return _meter_operators_cached(N, _check_meter_sites(N, meter_sites))
+
+
+@lru_cache(maxsize=32)
+def _meter_operators_cached(N: int, sites: tuple[int, ...]):
     tau_z = [pauli_string({2 * s + 1: "Z"}, 2 * N) for s in sites]
     coupling = [[[pauli_string({2 * s: pa, 2 * s + 1: pb}, 2 * N) for pb in AXES] for pa in AXES] for s in sites]
     return tau_z, coupling
+
+
+@lru_cache(maxsize=8)
+def _dense_meter_basis(N: int, sites: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
+    """Dense tau_z (k, D, D) and sigma_a tau_b (k, 3, 3, D, D) for the batched builder (read-only)."""
+    if 4**N > 1024:
+        raise ValueError(f"dense collision Hamiltonians are meant for N <= 5, got N = {N}; use collision_hamiltonian")
+    tau_z, coupling = _meter_operators_cached(N, sites)
+    Z = np.stack([t.toarray() for t in tau_z])
+    C = np.stack([[[c.toarray() for c in row] for row in site] for site in coupling])
+    Z.setflags(write=False)
+    C.setflags(write=False)
+    return Z, C
 
 
 def collision_hamiltonian(
@@ -117,9 +136,7 @@ def collision_hamiltonians_dense(
         raise ValueError(f"expected omega_M (n, {k}) and K (n, {k}, 3, 3), got {omega_M.shape}, {K.shape}")
     if np.any(omega_M < 0):
         raise ValueError("meter splittings must be non-negative")
-    tau_z, coupling = meter_operators(N, meter_sites)
-    Z = np.stack([t.toarray() for t in tau_z])  # (k, D, D)
-    C = np.stack([[[c.toarray() for c in row] for row in site] for site in coupling])  # (k, 3, 3, D, D)
+    Z, C = _dense_meter_basis(N, _check_meter_sites(N, meter_sites))  # (k, D, D), (k, 3, 3, D, D)
     H0 = H_S_merged.toarray()
     return H0[None] + 0.5 * np.einsum("nj,jde->nde", omega_M, Z) + np.einsum("njab,jabde->nde", K, C)
 
@@ -394,6 +411,127 @@ def channel_fixed_point(S: np.ndarray, tol: float) -> np.ndarray:
     if np.linalg.eigvalsh(rho).min() < -tol:
         raise ValueError("fixed point is not positive semidefinite")
     return rho
+
+
+def sample_averaged_maps(
+    H: SpinHamiltonian,
+    meter_sites: Sequence[int],
+    omega_M: np.ndarray,
+    K: np.ndarray,
+    t_values: Sequence[float],
+    chunk_size: int,
+) -> np.ndarray:
+    """Equal-weight average of the one-collision system maps over parameter samples (paper 1, Eq. 3).
+
+    ``omega_M`` (n, k) and ``K`` (n, k, 3, 3) are n samples of the reset parameters (random or
+    quasi-random); returns the averaged Liouville matrices, shape (len(t_values), 4**N, 4**N).
+    """
+    omega_M = np.asarray(omega_M, dtype=float)
+    n = omega_M.shape[0]
+    Hm = merged_system_hamiltonian(H)
+    S = np.zeros((len(t_values), 4**H.N, 4**H.N), dtype=complex)
+    for start in range(0, n, chunk_size):
+        sl = slice(start, start + chunk_size)
+        Hb = collision_hamiltonians_dense(Hm, H.N, meter_sites, omega_M[sl], K[sl])
+        S += averaged_system_channels(Hb, np.full(Hb.shape[0], 1.0 / n), t_values, H.N)
+    return S
+
+
+def stationary_excess_energies(
+    H: SpinHamiltonian,
+    meter_sites: Sequence[int],
+    cfg: SamplingConfig,
+    t_values: Sequence[float],
+    m_log2: int,
+    seed: int,
+    chunk_size: int,
+) -> np.ndarray:
+    """E_S(rho_inf) = Tr[(H_S - E0) rho_inf] of the averaged map for each t in ``t_values``.
+
+    The averaged map is estimated with 2**m_log2 scrambled Sobol samples of the reset
+    parameters (quasi-Monte Carlo); different ``seed`` values give independent estimates.
+    For N <= 4 (dense collision Hamiltonians).
+    """
+    from .sampling import reset_parameters_from_unit, sobol_unit_samples, unit_dimension
+
+    k = len(meter_sites)
+    u = sobol_unit_samples(unit_dimension(cfg, k), m_log2, seed)
+    omega, K = reset_parameters_from_unit(u, cfg, k)
+    S = sample_averaged_maps(H, meter_sites, omega, K, t_values, chunk_size)
+    Hs = system_hamiltonian(H).toarray()
+    E0 = np.linalg.eigvalsh(Hs)[0]
+    return np.array([np.trace(channel_fixed_point(S_t, tol=1e-9) @ Hs).real - E0 for S_t in S])
+
+
+def trace_distance(rho: np.ndarray, sigma: np.ndarray) -> float:
+    """(1/2) || rho - sigma ||_1 for Hermitian matrices."""
+    return float(0.5 * np.abs(np.linalg.eigvalsh(rho - sigma)).sum())
+
+
+def schedule_observables(
+    H: SpinHamiltonian,
+    meter_sites: Sequence[int],
+    cfg: SamplingConfig,
+    t_M: float,
+    n_coll: int,
+    seed: int | np.random.SeedSequence,
+    chunk_size: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """One random schedule with one density matrix (as the reference implementation, paper 1 Fig. 5).
+
+    Starts from all system spins up; draws the parameters of every collision with
+    ``sampling.draw_reset`` from ``default_rng(seed)``. Returns the excess energy
+    Tr[H_S rho] - E0 and the trace distance to the ground state after each collision
+    (arrays of length n_coll + 1). Requires a unique ground state.
+    """
+    from .sampling import draw_reset
+
+    rng = np.random.default_rng(seed)
+    k = len(meter_sites)
+    draws = [draw_reset(rng, cfg, k) for _ in range(n_coll)]
+    omega = np.array([o for o, _ in draws])
+    K = np.array([kk for _, kk in draws])
+    d = 2**H.N
+    rho0 = np.zeros((d, d), dtype=complex)
+    rho0[0, 0] = 1.0  # all system spins up
+    rhos = channel_trajectory(H, meter_sites, omega, K, t_M, rho0, chunk_size)
+    Hs = system_hamiltonian(H).toarray()
+    E, V = np.linalg.eigh(Hs)
+    if E[1] - E[0] < 1e-9:
+        raise ValueError("ground state is degenerate: the trace distance to it is not defined")
+    rho_gs = np.outer(V[:, 0], V[:, 0].conj())
+    energies = np.einsum("nij,ji->n", rhos, Hs).real - E[0]
+    distances = np.array([trace_distance(r, rho_gs) for r in rhos])
+    return energies, distances
+
+
+def pure_trajectory_energies(
+    H: SpinHamiltonian,
+    meter_sites: Sequence[int],
+    cfg: SamplingConfig,
+    t_M: float,
+    n_coll: int,
+    seed: int | np.random.SeedSequence,
+) -> np.ndarray:
+    """Excess energy <H_S> - E0 after each collision of one pure-state trajectory (length n_coll + 1).
+
+    Random schedule from ``sampling.draw_reset`` and Born-rule measure-and-reset of the meters,
+    both drawn from ``default_rng(seed)``; sparse propagation on the merged register (N <= 6).
+    The average over trajectories equals the average over schedules of the density matrix.
+    """
+    from .sampling import draw_reset
+
+    rng = np.random.default_rng(seed)
+    N = H.N
+    Hm = merged_system_hamiltonian(H)
+    E0 = np.linalg.eigvalsh(system_hamiltonian(H).toarray())[0]
+    psi = initial_state(N)
+    energies = [expectation(Hm, psi) - E0]
+    for _ in range(n_coll):
+        omega, K = draw_reset(rng, cfg, len(meter_sites))
+        psi, _ = trajectory_collision(psi, Hm, N, meter_sites, omega, K, t_M, rng)
+        energies.append(expectation(Hm, psi) - E0)
+    return np.array(energies)
 
 
 # ----------------------------------------------------------------------------------------

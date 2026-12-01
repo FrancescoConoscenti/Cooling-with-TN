@@ -32,6 +32,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.special import erfinv
+from scipy.stats import qmc
 
 
 def uniform_splittings(rng: np.random.Generator, size: int, omega_min: float, omega_max: float) -> np.ndarray:
@@ -147,3 +149,58 @@ def draw_reset(rng: np.random.Generator, cfg: SamplingConfig, n_meters: int) -> 
 def trajectory_rngs(seed: int, n_traj: int) -> list[np.random.Generator]:
     """Independent, reproducible generators for ``n_traj`` trajectories from one seed."""
     return [np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(n_traj)]
+
+
+# ----------------------------------------------------------------------------------------
+# Quasi-Monte Carlo: deterministic, evenly spread parameter samples for averaged maps
+# ----------------------------------------------------------------------------------------
+
+
+def unit_dimension(cfg: SamplingConfig, n_meters: int) -> int:
+    """Number of unit-cube coordinates per reset: one splitting per meter plus the directions."""
+    if cfg.coupling == "isotropic_shared":
+        return n_meters + 2
+    if cfg.coupling == "isotropic_independent":
+        return 3 * n_meters
+    return n_meters  # fixed couplings: splittings only
+
+
+def reset_parameters_from_unit(u: np.ndarray, cfg: SamplingConfig, n_meters: int) -> tuple[np.ndarray, np.ndarray]:
+    """Map points of the unit cube to reset parameters by inverse cumulative distributions.
+
+    Columns of ``u`` (shape (n, unit_dimension(cfg, n_meters))): first the n_meters splittings,
+    then cos(theta) and phi (one pair for 'isotropic_shared', one pair per meter for
+    'isotropic_independent'). Uniform u gives exactly the distributions of ``draw_reset``.
+    Returns omega_M (n, n_meters) and K (n, n_meters, 3, 3).
+    """
+    u = np.asarray(u, dtype=float)
+    if u.ndim != 2 or u.shape[1] != unit_dimension(cfg, n_meters):
+        raise ValueError(f"u must have shape (n, {unit_dimension(cfg, n_meters)}), got {u.shape}")
+    if np.any(u < 0) or np.any(u >= 1):
+        raise ValueError("unit-cube coordinates must lie in [0, 1)")
+    uw = u[:, :n_meters]
+    if cfg.splitting == "uniform":
+        omega = cfg.omega_min + uw * (cfg.omega_max - cfg.omega_min)
+    else:  # half-Gaussian: P(|x| <= w) = erf(w / (sigma sqrt 2))
+        omega = cfg.sigma * np.sqrt(2.0) * erfinv(uw)
+    n = u.shape[0]
+    if cfg.coupling == "fixed":
+        return omega, fixed_coupling_matrices(cfg.weights, cfg.gamma, n * n_meters).reshape(n, n_meters, 3, 3)
+    ud = u[:, n_meters:].reshape(n, -1, 2)  # (n, 1 or n_meters, 2)
+    cos_t = 2.0 * ud[..., 0] - 1.0
+    phi = 2.0 * np.pi * ud[..., 1]
+    sin_t = np.sqrt(1.0 - cos_t**2)
+    dirs = np.stack([sin_t * np.cos(phi), sin_t * np.sin(phi), cos_t], axis=-1)
+    if cfg.coupling == "isotropic_shared":
+        dirs = np.repeat(dirs, n_meters, axis=1)
+    return omega, isotropic_coupling_matrices(dirs, cfg.gamma)
+
+
+def sobol_unit_samples(dim: int, m_log2: int, seed: int) -> np.ndarray:
+    """2**m_log2 points of a scrambled Sobol sequence in [0, 1)^dim (scipy.stats.qmc).
+
+    Every one-dimensional projection is evenly stratified, so narrow resonances in a meter
+    splitting are hit a deterministic number of times; independent scramblings (seeds) give
+    independent estimates for an error bar.
+    """
+    return qmc.Sobol(d=dim, scramble=True, seed=seed).random_base2(m_log2)

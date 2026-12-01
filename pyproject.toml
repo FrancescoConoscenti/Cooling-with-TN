@@ -23,6 +23,7 @@ cooling-with-tn = { path = ".", editable = true }
 [tool.pixi.tasks]
 test = "pytest code/cooling_tn/tests"
 lab = "jupyter lab code/simulations"
+trajectories = "python code/results/many_body_trajectories.py"
 
 [tool.pixi.dependencies]
 numpy = ">=2.5.5,<3"

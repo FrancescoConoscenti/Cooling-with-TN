@@ -81,6 +81,17 @@ def test_tenpy_merged_model_equals_dense(H):
     np.testing.assert_allclose(ed.full_H.to_ndarray(), exact.merged_system_hamiltonian(H).toarray(), rtol=0, atol=1e-13)
 
 
+def test_lattice_models():
+    """(a) Square lattice bonds: the 3 x 2 lattice (paper 1, Fig. 7c, configuration #2) has 7 bonds and a
+    1-site-wide lattice is the chain; the Heisenberg model on chain bonds equals heisenberg_chain (exact)."""
+    assert models.square_lattice_bonds(3, 2) == ((0, 2), (0, 1), (1, 3), (2, 4), (2, 3), (3, 5), (4, 5))
+    assert models.square_lattice_bonds(5, 1) == ((0, 1), (1, 2), (2, 3), (3, 4))
+    H_lat = models.heisenberg_lattice(5, models.square_lattice_bonds(5, 1), 1.0, 1.2, 0.7, name="chain")
+    H_chain = models.heisenberg_chain(5, 1.0, 1.2, 0.7)
+    diff = exact.system_hamiltonian(H_lat) - exact.system_hamiltonian(H_chain)
+    assert abs(diff).max() == 0
+
+
 def test_initial_state():
     """(a) Initial MPS: every system spin up (<sigma_z> = +1), every meter down (<tau_z> = -1)."""
     psi = protocol.initial_state(models.tenpy_merged_model(models.tfim_chain(4, 1.0, 2.0)))
@@ -140,6 +151,27 @@ def test_shared_and_independent_directions():
         assert np.all(K[:, :, 1:] == 0)
         same = all(np.array_equal(K[0], K[j]) for j in range(1, 4))
         assert same == (coupling == "isotropic_shared")
+
+
+def test_quasi_random_parameter_mapping():
+    """(b) Inverse-CDF map from the unit cube to reset parameters: uniform and half-Gaussian splittings,
+    one direction for all meters ('isotropic_shared') or one per meter, and Sobol points that reproduce
+    the sphere moments <n_a n_b> = delta_ab / 3 (tolerance 1e-3 for 2^12 points)."""
+    u = np.array([[0.0, 0.5, 0.25, 0.75, 0.5], [0.999, 0.1, 0.9, 0.0, 0.0]])
+    cfg = sampling.SamplingConfig(gamma=0.2, splitting="uniform", coupling="isotropic_shared", omega_min=1.0, omega_max=3.0)
+    omega, K = sampling.reset_parameters_from_unit(u, cfg, 3)
+    np.testing.assert_allclose(omega[0], [1.0, 2.0, 1.5])
+    # cos(theta) = 2 * 0.75 - 1 = 0.5, phi = 2 pi * 0.5 = pi: n = (-sqrt(0.75), 0, 0.5), K[:, x] = (gamma/2) n
+    np.testing.assert_allclose(K[0, :, :, 0], np.tile([-0.1 * np.sqrt(0.75), 0.0, 0.05], (3, 1)), atol=1e-15)
+    assert np.array_equal(K[1, 0], K[1, 2])
+    cfg_hg = sampling.SamplingConfig(gamma=0.2, splitting="half_gaussian", coupling="isotropic_independent", sigma=2.0)
+    omega_hg, K_hg = sampling.reset_parameters_from_unit(np.full((1, 6), 0.5), cfg_hg, 2)
+    np.testing.assert_allclose(omega_hg, 2.0 * 0.6744897501960817, rtol=1e-12)  # median of |N(0, sigma)|
+    pts = sampling.sobol_unit_samples(2, 12, seed=3)
+    cfg_one = sampling.SamplingConfig(gamma=2.0, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=1.0)
+    _, K1 = sampling.reset_parameters_from_unit(np.column_stack([np.zeros(len(pts)), pts]), cfg_one, 1)
+    n = K1[:, 0, :, 0]  # (gamma/2) n with gamma = 2
+    np.testing.assert_allclose(n.T @ n / len(n), np.eye(3) / 3, atol=1e-3)
 
 
 def test_isotropic_directions_moments():
@@ -407,6 +439,24 @@ def test_weak_coupling_rate_isotropic_qubit():
     S = exact.averaged_system_channels(exact.collision_hamiltonians_dense(Hm, 1, [0], om[:, None], K[:, None]), w, [t_M], 1)[0]
     predicted = exact.weak_coupling_transition_probability(gamma, t_M, 1.0 / omega_max, 2.0 / 3.0)
     np.testing.assert_allclose(S[3, 0].real, predicted, rtol=0.01)
+
+
+def test_qmc_stationary_energy_single_qubit():
+    """(e) The quasi-Monte Carlo estimate of the stationary energy (stationary_excess_energies, 2^12 Sobol
+    points, the method used for the many-body averaged maps) agrees with the deterministic quadrature of
+    notebook 01 for a qubit: gamma = 0.562, t_M = 10, isotropic directions, omega_M uniform on [0.1, 3],
+    E = 0.16005 (quadrature converged to < 1e-4). Tolerance 1% (scrambled-Sobol spread at 2^12 points)."""
+    cfg = sampling.SamplingConfig(gamma=0.562, splitting="uniform", coupling="isotropic_shared", omega_min=0.1, omega_max=3.0)
+    E = exact.stationary_excess_energies(models.single_qubit(1.0), [0], cfg, [10.0], m_log2=12, seed=4, chunk_size=4096)
+    np.testing.assert_allclose(E[0], 0.16005, rtol=0.01)
+
+
+def test_trace_distance():
+    """(g) Trace distance: 0 for equal states, 1 for orthogonal pure states, (1/2)|p - q| sum for diagonal states."""
+    a, b = np.diag([1.0, 0.0]), np.diag([0.0, 1.0])
+    assert exact.trace_distance(a, a) == 0
+    np.testing.assert_allclose(exact.trace_distance(a, b), 1.0)
+    np.testing.assert_allclose(exact.trace_distance(np.diag([0.7, 0.3]), np.diag([0.4, 0.6])), 0.3)
 
 
 # ----------------------------------------------------------------------------------------
