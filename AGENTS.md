@@ -109,7 +109,7 @@ Decisions already taken:
   file, logging to console and to a log file in the run folder, outputs in `data/<run-name>/`
   with `params.json`, runnable on a cluster unchanged); final figures in `code/results/figures/`.
 - `data/`: one subfolder per run, parameters and log next to the outputs; never edited by hand.
-- `manuscript/` (LaTeX paper), `notes/` (LaTeX notes), `slides/`.
+- `notes/`: LaTeX notes and explanations (created when the first note is written).
 - `OVERVIEW.md`: project overview with math and a Mermaid code map, readable on GitHub and in the VS Code Markdown preview.
 - `code/reference/`: the reference implementation of the protocol (read-only; run it with
   `--seed` and `--outdir`, otherwise it writes next to itself).
