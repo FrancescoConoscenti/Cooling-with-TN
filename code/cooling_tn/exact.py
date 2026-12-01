@@ -240,7 +240,9 @@ def measure_and_reset_meters(
     """
     sites = _check_meter_sites(N, meter_sites)
     norm = np.linalg.norm(psi)
-    if abs(norm - 1.0) > 1e-10:
+    # Sparse propagation (expm_multiply) over ||H_tot|| t_M ~ 3000 (N = 6) keeps the norm only to
+    # ~1e-10; a real error (non-unitary step) would be far larger. The reset below renormalizes.
+    if abs(norm - 1.0) > 1e-8:
         raise ValueError(f"state must be normalized, norm = {norm}")
     T = psi.reshape((4,) * N)
     outcomes = np.zeros(len(sites), dtype=int)
