@@ -61,10 +61,15 @@ Decisions already taken:
 - Results are compared only with the reference implementation, never with published figures:
   the values of gamma quoted in the papers may be reported in another convention. Published
   parameter values are used as parameters, not as benchmarks.
-- Results are explained with the rate (cascade) model `rates.py`: populations of the energy
-  levels of H_S as a Markov chain per collision, with resonant cooling saturating as
-  gamma J(gamma t_M) and counter-rotating heating at second order (approximations made in this
-  project, not in the papers; valid for weak coupling and resolved transitions).
+- Notebooks report results computed with `cooling_tn` only. The reference implementation
+  defines the protocol and its agreement with `cooling_tn` is checked in the tests (check (d));
+  its own results are not reported in notebooks.
+- Notebooks 01 (single qubit) and 02 (many body) explain results with exact quantities only:
+  the averaged map, the spectrum, selection rules and conservation laws. The rate (cascade) model
+  `rates.py` (populations of the energy levels of H_S as a Markov chain per collision, with
+  resonant cooling saturating as gamma J(gamma t_M) and counter-rotating heating at second order;
+  approximations made in this project, not in the papers; valid for weak coupling and resolved
+  transitions) is motivated, constructed and tested against the exact results in notebook 03.
 - Later, not now: next-nearest-neighbour models via swap gates or MPO-based TDVP; 2D via a
   snake-ordered MPS with TDVP; PEPS only if needed.
 
@@ -100,18 +105,20 @@ Decisions already taken:
   collision equals the Kraus channel; the dense channel evolution reproduces the reference
   implementation (N = 3 XYZ chain, seed 1, data in `tests/data/`) to 1e-9.
 - (e) single qubit: XX probabilities equal Eqs. (C37)-(C39) of paper 1; averaged-map fixed
-  point equals H/(C+H); Eq. (20) within 3% for broad omega_M; Eq. (31) with the isotropic
+  point equals H/(C+H); the averaged qubit map with 3 equally spaced phi does not couple
+  populations and coherences, and its fixed point is H/(C+H); Eq. (20) within 3% for broad omega_M; Eq. (31) with the isotropic
   average 2/3 within 1%; the quasi-Monte Carlo stationary energy (used for the many-body
   averaged maps) equals the quadrature value within 1%.
 - (f) Delta_sp = 2.134 J for paper 1's N = 4 chain; DMRG equals ED for E0, ||H_S|| and the
   gap (TFIM N = 10, XXZ N = 12).
 - (g) fidelity bound 1 - Tr(P0 rho) <= E_S(rho)/Delta_sp, tight on the two lowest levels;
-  trace distance.
+  trace distance; single-site selection rule (levels reached from the all-up state of the XXZ
+  chain by one Pauli operator: the six one-magnon levels).
 - (h) TODO (needs TEBD engine): TEBD trajectory with fixed draws equals the dense one for
   N <= 6; trajectory average equals the averaged map for N <= 4.
 - (i) TODO (needs TEBD engine): TEBD trajectories reproduce, within statistical errors, the mean
   energy of the reference implementation's N = 3 run and the dense N = 4 weak-coupling cascade of
-  notebook 02 (no comparison with published figures).
+  notebooks 02 and 03 (no comparison with published figures).
 - (j) rate model: Eq. (31) limit for gamma t_M << 1; single-qubit stationary energy equals the
   exact averaged-map fixed point within 3% (t_M- and gamma-limited regimes); rates independent of
   the basis inside degenerate levels; probability conserved.
@@ -213,18 +220,17 @@ uncertainties or decisions, or open questions):
   measure-and-reset, exact channel, averaged map, fixed point), exact single-qubit results of
   paper 1, reference quantities from ED and DMRG.
 - Implemented and tested: the rate (cascade) model `rates.py`, check (j).
-- First results (dense, N <= 6), explained with the rate model:
-  `code/simulations/01_single_qubit.ipynb` (one collision; stationary state, t_M-limited
-  E ~ 0.21/t_M and gamma-limited E ~ 0.18 gamma; rate model within 4% of the exact map for
-  gamma <= 0.1 omega_S; relaxation along schedules of the reference implementation at the rate
-  C + H; the N = 3 reference chain as a cascade) and `code/simulations/02_many_body.ipynb`
-  (N = 3 stationary states; N = 4: strong coupling gives mixed states, weak coupling a cascade
-  whose bottleneck is the gap transition; N = 6 XXZ chain and 2 x 3 lattice: staircase
-  trajectories, escape rate from the all-up state as predicted, at least three spin flips by
-  S^z conservation).
-- Decided: the reference implementation is the only benchmark (published gamma values may use
-  another convention; earlier comparisons with published figures are on branch
-  claude/zealous-meitner-jdf8mg).
+- First results (dense, N <= 6): `code/simulations/01_single_qubit.ipynb` (the exact averaged map
+  and its structure; one collision; cooling C and heating H per collision; stationary state,
+  t_M-limited E ~ 0.21/t_M and gamma-limited E ~ 0.18 gamma; relaxation along random schedules),
+  `code/simulations/02_many_body.ipynb` (N = 3 stationary states; N = 4: strong coupling gives
+  mixed states, weak coupling cools with the gap transition last; N = 6 XXZ chain and 2 x 3
+  lattice: staircase trajectories, at least three spin flips by S^z conservation, first steps
+  fixed by the selection rule and the window), and `code/simulations/03_rate_model.ipynb` (the
+  rate model: construction, and test against the exact results of notebooks 01 and 02).
+- Decided: published gamma values are not used as benchmarks (they may use another convention;
+  earlier comparisons with published figures are on branch claude/zealous-meitner-jdf8mg); the
+  reference implementation defines the protocol and is checked in the tests.
 - Not yet written: the TEBD trajectory loop (`protocol.run_trajectory`, stub),
   next-nearest-neighbour models, 2D models beyond the dense square-lattice Heisenberg model.
   Tests (h) and (i) are skipped until then.

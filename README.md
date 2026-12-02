@@ -43,7 +43,7 @@ Package `cooling_tn` (in `code/cooling_tn/`):
 | `sites.py` | merged system+meter site (d = 4), local operators, reset Kraus operators |
 | `models.py` | system Hamiltonians as Pauli-term lists (chains, square lattices); tenpy models on qubit or merged sites |
 | `sampling.py` | meter splittings, coupling ensembles of papers 1 and 2 (one direction shared by all meters, as in the reference implementation, or one per meter), seeded generators, quasi-Monte Carlo (Sobol) parameter samples |
-| `exact.py` | dense simulator (collisions, resets, density matrix per schedule, pure-state trajectories, averaged map from samples and its fixed point) and exact single-qubit results |
+| `exact.py` | dense simulator (collisions, resets, density matrix per schedule, pure-state trajectories, averaged map from samples and its fixed point, the averaged map of one qubit), single-site selection rule, exact single-qubit results |
 | `rates.py` | rate (cascade) model: probabilities per collision of the transitions between the energy levels of H_S, their Markov chain, stationary state |
 | `reference.py` | E0, spectral gap and spectral norm from ED and DMRG |
 | `protocol.py` | MPS trajectory protocol: configuration (TEBD loop not written yet) |
@@ -59,8 +59,9 @@ For each result: the exact command and the data folder it came from.
 
 | result | command | data |
 |---|---|---|
-| Single qubit and the N = 3 reference chain: one collision, stationary state against the rate model, relaxation along schedules of the reference implementation, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01_single_qubit.ipynb` | none (deterministic or seeded, stored in the notebook outputs) |
+| Single qubit: the exact averaged map and its structure, one collision, cooling and heating per collision, stationary state over (gamma, t_M), relaxation along random schedules, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01_single_qubit.ipynb` | none (deterministic or seeded, stored in the notebook outputs) |
 | XXZ chain N = 6 (lambda = 1.4, parameters of paper 1, Fig. 7b), gamma = 0.03 J, 8 pure-state trajectories over 2e4/J | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain.yml --workers 4` | data/fig7b_xxz_chain/ |
 | The same chain at early times: 48 trajectories up to t = 5120/J (independent seed), for the statistics of the first cascade steps | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain_early.yml --workers 4` | data/fig7b_xxz_chain_early/ |
 | XXZ model on the 2 x 3 square lattice, same parameters, 8 trajectories | `pixi run trajectories --config code/results/configs/fig7_xxz_square_2x3.yml --workers 4` | data/fig7_xxz_square_2x3/ |
-| Many-body cooling (N = 3 stationary states, N = 4 schedules, N = 6 trajectories from the three runs above) explained with the rate model, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_many_body.ipynb` | N = 3, 4: none (seeded, stored in the notebook outputs); N = 6: the three data folders above |
+| Many-body cooling: N = 3 stationary states, N = 4 schedules, N = 6 trajectories from the three runs above, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_many_body.ipynb` | N = 3, 4: none (seeded, stored in the notebook outputs); N = 6: the three data folders above |
+| Rate (cascade) model: motivation, construction, and test against the exact results of notebooks 01 and 02, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/03_rate_model.ipynb` | N <= 4: none (seeded, stored in the notebook outputs); N = 6: the three data folders above |
