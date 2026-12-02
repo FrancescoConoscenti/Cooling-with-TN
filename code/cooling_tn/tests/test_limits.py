@@ -6,7 +6,7 @@ Paper 2: G. Mouloudakis, J. Langbehn et al., "Cooling to the Answer: Benchmarkin
 Dissipative Ground State Preparation Against Quantum Annealing and Quantum Imaginary
 Time Evolution".
 
-Letters (a)-(i) follow the list of checks in AGENTS.md. Tests (h) and (i) need the TEBD
+Letters (a)-(j) follow the list of checks in AGENTS.md. Tests (h) and (i) need the TEBD
 trajectory engine (protocol.run_trajectory) and are skipped until it exists.
 """
 
@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from tenpy.algorithms.exact_diag import ExactDiag
 
-from cooling_tn import exact, models, protocol, reference, sampling, sites
+from cooling_tn import exact, models, protocol, rates, reference, sampling, sites
 
 
 def random_state(rng, dim):
@@ -530,6 +530,72 @@ def test_fidelity_bound():
     p = 0.3
     rho = (1 - p) * np.outer(V[:, 0], V[:, 0].conj()) + p * np.outer(V[:, 1], V[:, 1].conj())
     np.testing.assert_allclose(1.0 - np.trace(P0 @ rho).real, np.trace((Hs - E0 * np.eye(d)) @ rho).real / gap, rtol=1e-10)
+
+
+# ----------------------------------------------------------------------------------------
+# (j) rate model: populations of the energy levels as a Markov chain
+# ----------------------------------------------------------------------------------------
+
+
+def _uniform_isotropic(gamma, omega_min, omega_max):
+    return sampling.SamplingConfig(gamma=gamma, splitting="uniform", coupling="isotropic_shared", omega_min=omega_min, omega_max=omega_max)
+
+
+def test_rate_model_weak_coupling_limit():
+    """(j) For gamma t_M << 1 the cooling rate of the rate model is paper 1, Eq. (31) with the isotropic
+    average 2/3: (pi/2) gamma^2 t_M p (2/3). One qubit, omega_M uniform on [0, 10] (p = 1/10), gamma t_M = 0.1.
+    Tolerance 1%: J(x) = x - x^3/12 + ... and the second-order line tails beyond the window edges (relative
+    size ~ 1/(pi omega_S t_M) = 3e-3) are the only differences.
+    """
+    gamma, t_M = 1e-3, 100.0
+    model = rates.transition_rates(models.single_qubit(1.0), [0], _uniform_isotropic(gamma, 0.0, 10.0), t_M, 16, 8, 1e-9)
+    assert list(model.energies) == [-0.5, 0.5]
+    predicted = exact.weak_coupling_transition_probability(gamma, t_M, 0.1, 2.0 / 3.0)
+    np.testing.assert_allclose(model.rates[0, 1], predicted, rtol=0.01)
+
+
+@pytest.mark.parametrize("gamma, t_M", [(0.002, 100.0), (0.05, 500.0)])
+def test_rate_model_single_qubit_stationary_energy(gamma, t_M):
+    """(j) One qubit, isotropic directions, omega_M uniform on [0.1, 3]: the stationary energy of the rate model,
+    omega_S H/(C + H), equals the fixed point of the exact averaged map in the t_M-limited regime
+    (gamma t_M = 0.2) and in the gamma-limited regime (gamma t_M = 25), where the cooling rate saturates as
+    gamma J(gamma t_M). Tolerance 3%: the model is first order in gamma/omega_S (= 0.002 and 0.05) beyond its
+    leading terms. Exact quadrature as in notebook 01 (converged to < 1e-3).
+    """
+    model = rates.transition_rates(models.single_qubit(1.0), [0], _uniform_isotropic(gamma, 0.1, 3.0), t_M, 32, 8, 1e-9)
+    E_model = rates.mean_excess_energy(model, rates.stationary_populations(model))
+    n_omega = max(400, int(np.ceil(4 * 2.9 * t_M / (2 * np.pi))))
+    dirs, w = sampling.isotropic_quadrature(int(max(16, 8 * np.ceil(0.7 * gamma * t_M / 8))), 3)
+    E_exact = exact.qubit_steady_state_energies(gamma, [t_M], 0.1, 3.0, n_omega, dirs, w, chunk_size=200_000)[0]
+    np.testing.assert_allclose(E_model, E_exact, rtol=0.03)
+
+
+def test_rate_model_degenerate_levels_and_conservation():
+    """(j) The rates between degenerate levels do not depend on the basis chosen inside the levels (they use the
+    singular values of P_A (n.sigma) P_B), the generator conserves probability, and so does the evolution.
+    N = 3 isotropic Heisenberg chain: levels -4 (x2), 0 (x2), 2 (x4); gamma t_M = 2 (saturated regime).
+    Exact up to rounding.
+    """
+    H = models.heisenberg_chain(3, 1.0, 1.0, 1.0)
+    cfg = _uniform_isotropic(0.04, 0.0, 6.6)
+    E, V = np.linalg.eigh(exact.system_hamiltonian(H).toarray())
+    ops = [[exact.pauli_string({i: a}, 3).toarray() for a in sites.AXES] for i in range(3)]
+    m1 = rates.rates_from_eigensystem(E, V, ops, cfg, 50.0, 12, 12, 1e-9)
+    assert list(m1.degeneracies) == [2, 2, 4]
+    rng = np.random.default_rng(3)
+    V2 = V.copy()
+    for k in range(m1.energies.size):
+        idx = np.flatnonzero(m1.level_of_state == k)
+        Q, _ = np.linalg.qr(rng.normal(size=(idx.size, idx.size)) + 1j * rng.normal(size=(idx.size, idx.size)))
+        V2[:, idx] = V[:, idx] @ Q
+    m2 = rates.rates_from_eigensystem(E, V2, ops, cfg, 50.0, 12, 12, 1e-9)
+    np.testing.assert_allclose(m2.rates, m1.rates, rtol=1e-10, atol=1e-15)
+    np.testing.assert_allclose(m1.generator.sum(axis=0), 0.0, atol=1e-15)
+    psi0 = np.zeros(8)
+    psi0[0] = 1.0
+    P = rates.evolve_populations(m1, rates.level_populations(m1, psi0), 40)
+    np.testing.assert_allclose(P.sum(axis=1), 1.0, rtol=1e-12)
+    assert np.all(P >= -1e-15)
 
 
 # ----------------------------------------------------------------------------------------

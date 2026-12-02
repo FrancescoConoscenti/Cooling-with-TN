@@ -44,6 +44,7 @@ Package `cooling_tn` (in `code/cooling_tn/`):
 | `models.py` | system Hamiltonians as Pauli-term lists (chains, square lattices); tenpy models on qubit or merged sites |
 | `sampling.py` | meter splittings, coupling ensembles of papers 1 and 2 (one direction shared by all meters, as in the reference implementation, or one per meter), seeded generators, quasi-Monte Carlo (Sobol) parameter samples |
 | `exact.py` | dense simulator (collisions, resets, density matrix per schedule, pure-state trajectories, averaged map from samples and its fixed point) and exact single-qubit results |
+| `rates.py` | rate (cascade) model: probabilities per collision of the transitions between the energy levels of H_S, their Markov chain, stationary state |
 | `reference.py` | E0, spectral gap and spectral norm from ED and DMRG |
 | `protocol.py` | MPS trajectory protocol: configuration (TEBD loop not written yet) |
 
@@ -58,10 +59,8 @@ For each result: the exact command and the data folder it came from.
 
 | result | command | data |
 |---|---|---|
-| Paper 1, Fig. 2: single-qubit steady state vs gamma and t_M (structure reproduced; published Fig. 2b matched only with gamma -> gamma/2, see notebook Section 5; the reference implementation gives this code's values, notebook 02), with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01_single_qubit_exact.ipynb` | none (deterministic, stored in the notebook outputs) |
-| Check against the reference implementation (N = 3 reproduced to 1e-12; single qubit with the reference code; shared vs per-meter directions), with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_reference_implementation.ipynb` | none (seeded, stored in the notebook outputs) |
-| Paper 1, Fig. 7b: XXZ chain, N = 6, gamma = 0.03 J, 8 pure-state trajectories | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain.yml --workers 4` | data/fig7b_xxz_chain/ |
-| Same at gamma/2 (convention test, same random numbers) | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain_halfgamma.yml --workers 4` | data/fig7b_xxz_chain_halfgamma/ |
-| Paper 1, Fig. 7b, early times: the same chain, 48 trajectories up to t = 5120/J (independent seed) | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain_early.yml --workers 4` | data/fig7b_xxz_chain_early/ |
-| XXZ model on the 2 x 3 square lattice, parameters of Fig. 7b, 8 trajectories | `pixi run trajectories --config code/results/configs/fig7_xxz_square_2x3.yml --workers 4` | data/fig7_xxz_square_2x3/ |
-| Paper 1, Figs. 4 (N = 3), 5 (N = 4) and 7 (from the four runs above) against the published curves, with the tests of the gamma normalization (Fig. 4) and of the omega_M window (Figs. 4d, 5), plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/03_many_body.ipynb` | Figs. 4, 5: none (seeded, stored in the notebook outputs); Fig. 7: the four data folders above |
+| Single qubit and the N = 3 reference chain: one collision, stationary state against the rate model, relaxation along schedules of the reference implementation, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01_single_qubit.ipynb` | none (deterministic or seeded, stored in the notebook outputs) |
+| XXZ chain N = 6 (lambda = 1.4, parameters of paper 1, Fig. 7b), gamma = 0.03 J, 8 pure-state trajectories over 2e4/J | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain.yml --workers 4` | data/fig7b_xxz_chain/ |
+| The same chain at early times: 48 trajectories up to t = 5120/J (independent seed), for the statistics of the first cascade steps | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain_early.yml --workers 4` | data/fig7b_xxz_chain_early/ |
+| XXZ model on the 2 x 3 square lattice, same parameters, 8 trajectories | `pixi run trajectories --config code/results/configs/fig7_xxz_square_2x3.yml --workers 4` | data/fig7_xxz_square_2x3/ |
+| Many-body cooling (N = 3 stationary states, N = 4 schedules, N = 6 trajectories from the three runs above) explained with the rate model, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_many_body.ipynb` | N = 3, 4: none (seeded, stored in the notebook outputs); N = 6: the three data folders above |
