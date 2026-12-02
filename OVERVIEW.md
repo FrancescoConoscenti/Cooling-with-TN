@@ -6,16 +6,15 @@ Randomized meter-qubit cooling prepares the ground state of a quantum system wit
 
 The approach is a matrix-product-state (MPS) simulation of stochastic trajectories in which each system qubit and its meter form one site of local dimension four, so that a nearest-neighbour chain remains a nearest-neighbour chain and time-evolving block decimation (TEBD) applies. The meter reset is unravelled into a projective measurement followed by a conditional flip, which keeps every trajectory a pure state.
 
-Status: the package `cooling_tn` contains the merged site, the system Hamiltonians, the sampling of the protocol parameters, an exact dense simulator, a rate (cascade) model of the protocol, and the reference quantities (ground-state energy, gap, spectral norm) from exact diagonalization and DMRG. The tests of known limits pass. The dense simulator reproduces the reference implementation of the protocol (a Python port of the Mathematica notebook `Passive_cooling_stochastic_directions.nb`) to $10^{-12}$ with the same random numbers. The reference implementation is the only benchmark, since the values of $\gamma$ quoted in the papers may be reported in another convention. The TEBD trajectory loop, which produces the actual tensor-network results, is not written yet.
+Status: the package `cooling_tn` contains the merged site, the system Hamiltonians, the sampling of the protocol parameters, an exact dense simulator, a rate (cascade) model of the protocol, and the reference quantities (ground-state energy, gap, spectral norm) from exact diagonalization and DMRG. The tests of known limits pass. The dense simulator reproduces the reference implementation of the protocol (a Python port of the Mathematica notebook `Passive_cooling_stochastic_directions.nb`) to $10^{-12}$ with the same random numbers; this is checked in the tests, and the notebooks report only results of `cooling_tn`. The values of $\gamma$ quoted in the papers are not used as benchmarks, since they may be reported in another convention. The TEBD trajectory loop, which produces the actual tensor-network results, is not written yet.
 
-First results (exact, $N \le 6$, notebooks 01 and 02) show that the protocol acts as a cascade between the energy levels of $H_S$. Each pair of levels connected by a single-site operator behaves like a qubit. It has a resonant cooling channel, whose probability per collision grows as $\gamma^2 t_M$ and saturates as $\gamma$ once $\gamma t_M \gtrsim 1$, and an off-resonant heating leak of order $\gamma^2$. A rate model built on this picture reproduces, at weak coupling:
+First results (exact, $N \le 6$):
 
-- the exact stationary energies of a qubit and of a three-spin chain within a few percent;
-- the relaxation of the reference implementation's random schedules;
-- the cascade of a four-spin chain within statistical errors;
-- the rate at which six-spin trajectories leave their initial state.
+- **Notebook 01, one qubit.** The averaged map reduces exactly to a two-state Markov chain with a cooling probability $C$ and a heating probability $H$ per collision. $C$ is a resonance, growing as $\gamma^2 t_M$ and saturating as $\gamma$; $H$ is an off-resonant leak of order $\gamma^2$. This gives the two regimes of the cooling limit and the relaxation rate $C + H$.
+- **Notebook 02, many body.** Cooling is a staircase through the energy levels: the first steps are fixed by the selection rule of single-site operators and by the window of $\omega_M$; conservation of $S^z_{\mathrm{tot}}$ sets the minimal number of steps; the gap transition is the last and slowest step. At strong coupling the system ends in a mixed state close to infinite temperature.
+- **Notebook 03, rate model.** A Markov chain on the energy levels, with transition probabilities computed from the spectrum, the matrix elements and the window, reproduces these results at weak coupling. It fails, as cooling itself does, when $\gamma$ reaches the level spacings.
 
-It explains the two regimes of the cooling limit, the relaxation bottleneck (the gap transition), the staircase shape of single trajectories, and the failure of cooling at strong coupling, where resonances overlap and the model breaks down together with cooling itself (see [Results](#results)).
+See [Results](#results).
 
 ## Physics
 
@@ -85,6 +84,10 @@ The evolution within a collision will use second-order TEBD [5, 6] with TeNPy [9
 
 An exact dense simulator ([`exact.py`](code/cooling_tn/exact.py)) works on the same merged register for $N \le 6$ (pure states) or $N \le 3$ (propagators and density matrices). It implements one collision, the Born-rule reset and the exact reset channel, the system channel $\mathcal{V}(\vec r)$ defined above, the weighted average over sampled parameters and its fixed point. It also contains the exact single-qubit results of Ref. [1]: the transition probabilities of the $\sigma_x \tau_x$ coupling (Eqs. C37–C39), the stationary energy (Eqs. 17–18), the cooling limit of Eq. 20 and the transition probability of Eq. 31 quoted above. With the same random numbers, the dense evolution of one density matrix per random schedule reproduces the reference implementation to $10^{-12}$ (test (d) in [`test_limits.py`](code/cooling_tn/tests/test_limits.py#L295)). The future TEBD engine must reproduce single trajectories of the dense simulator with the same random draws, and its trajectory averages must reproduce the averaged map. The ground-state energy $E_0$, the gap $\Delta_{\mathrm{sp}}$ and the extremes of the spectrum, which guide the choice of the $\omega_M$ window, come from exact diagonalization for small $N$ and from DMRG [7] at large $N$ (DMRG on $-H_S$ gives the top of the spectrum).
 
+### The exact averaged map
+
+One collision with fixed parameters $r$ (splittings and direction) acts on the system as the channel $\mathcal V_r(\rho) = \sum_m K_m \rho K_m^\dagger$, with Kraus operators $K_m = \langle m|_M U_r |\vec 0\rangle_M$ for the final meter configurations $m$; $K_m$ with excited meters is the part of the evolution in which those meters have absorbed energy. Because the parameters of successive collisions are independent and the maps are linear, the average over the draws of the state after $n$ collisions is $\bar{\mathcal V}^n(\rho_0)$, so the averaged map $\bar{\mathcal V}$ and its fixed point contain all average dynamics. Writing $\rho$ as a vector, $\mathcal V_r$ is the matrix $\sum_m K_m \otimes K_m^*$, computed here from the exact propagator of system and meters, without expansion in $\gamma$ or $1/t_M$. The integral over $r$ is a quadrature: for one qubit, midpoint nodes in $\omega_M$ resolving the oscillation period $2\pi/t_M$, Gauss–Legendre nodes in $\cos\theta$ growing with $\gamma t_M$, and three values of $\phi$, which are exact because a rotation of $\vec n$ about $z$ commutes with $H_S$ and only multiplies the coherences by $e^{\pm i\phi}$. The same symmetry decouples the populations of the qubit from its coherences, so its averaged map acts on the populations as the Markov matrix with entries $1 - C$, $H$, $C$, $1 - H$, and $E_S(\rho_\infty) = \omega_S H/(C + H)$ (Ref. [1], Eqs. 17–18). For $N = 3$ the parameters are five-dimensional and the integral is a quasi-Monte Carlo average (next subsection).
+
 ### Many-body dynamics at small N: averaged maps, schedules and trajectories
 
 Three dense methods are used for $N \le 6$. Stationary states are fixed points of the averaged map $\bar{\mathcal V}$, estimated as an equal-weight average of exact one-collision maps over $2^{13}$ scrambled Sobol (quasi-Monte Carlo) points of the reset parameters (three splittings and one direction for $N = 3$). Every one-dimensional projection of a Sobol set is evenly stratified, so narrow resonances in a splitting are hit a deterministic number of times; plain Monte Carlo would need far more samples at long $t_M$. Scramblings agree to better than 0.1% when $\gamma t_M \ll 1$, and within 1–6% at the hardest points ($\gamma \le 0.01J$, $t_M \approx 10^3/J$), where the resonances have width $\sim\gamma$. One eigendecomposition per sample serves all interaction times. Time series along random schedules ($N = 4$) propagate one density matrix per schedule, as the reference implementation does. For $N = 6$ the register has $4^6 = 4096$ states. One density matrix per schedule would cost tens of seconds per collision, so pure-state trajectories with Born-rule resets are used instead (1.3–1.8 s per collision with sparse propagation). Their average equals the average over schedules, but their spread between realizations is larger. These runs are made by the results script [`many_body_trajectories.py`](code/results/many_body_trajectories.py) from configuration files, with outputs in `data/<run_name>/`.
@@ -107,7 +110,7 @@ $$
 
 with the integral over the window. The probabilities are averaged over isotropic directions and summed over meters. To this order every meter is an independent channel, so shared and independent directions give the same rates. For a degenerate level $B$ they are also averaged over the states of the level.
 
-The approximations are weak coupling (escape probabilities per collision well below one), resolved transitions ($\max(\gamma, 1/t_M)$ below the spacing of the Bohr frequencies leaving a level) and dephased coherences. The model is tested against exact results (check (j)) and in the notebooks:
+The approximations are weak coupling (escape probabilities per collision well below one), resolved transitions ($\max(\gamma, 1/t_M)$ below the spacing of the Bohr frequencies leaving a level) and dephased coherences. The model is tested against exact results in check (j) and in notebook 03:
 
 - the qubit: within 4% of the exact stationary energy for $\gamma \le 0.1\omega_S$ at all $t_M$;
 - the $N = 3$ chain: within 5% for $\gamma \le 0.1J$;
@@ -117,7 +120,7 @@ It fails, as expected, when $\gamma$ approaches the level spacings.
 
 ## Code map
 
-An arrow $A \to B$ means that $B$ imports or calls $A$; arrows to or from the box stand for the package as a whole. TeNPy is used by `sites.py`, `models.py`, `reference.py` and `protocol.py`. Both notebooks import `exact`, `models`, `rates` and `sampling`; notebook 01 also runs the reference implementation, and the results script imports `exact`, `models` and `sampling`. Dotted arrows mark validation relations.
+An arrow $A \to B$ means that $B$ imports or calls $A$; arrows to or from the box stand for the package as a whole. TeNPy is used by `sites.py`, `models.py`, `reference.py` and `protocol.py`. Notebooks 01 and 02 import `exact`, `models` and `sampling`, notebook 03 also `rates`, and the results script imports `exact`, `models` and `sampling`. Dotted arrows mark validation relations.
 
 ```mermaid
 flowchart TD
@@ -147,21 +150,23 @@ flowchart TD
     end
 
     tests["tests/test_limits.py: checks (a)-(j)"]
-    nb01["01_single_qubit.ipynb: one qubit, N = 3 reference chain"]
+    nb01["01_single_qubit.ipynb: one qubit, exact averaged map"]
     nb02["02_many_body.ipynb: N = 3, 4, 6 and the 2x3 lattice"]
+    nb03["03_rate_model.ipynb: rate model against exact results"]
     refimpl["code/reference/: reference implementation (Mathematica port)"]
     script["results/many_body_trajectories.py: N = 6 trajectories"]
     configs["results/configs/*.yml"]
     data[("data/fig7*: energies.csv, params.json, log")]
 
     tenpy --> pkg
-    pkg -->|"exact, models, rates, sampling"| nb01
-    refimpl -->|"run as a script"| nb01
-    pkg -->|"exact, models, rates, sampling"| nb02
+    pkg -->|"exact, models, sampling"| nb01
+    pkg -->|"exact, models, sampling"| nb02
+    pkg -->|"exact, models, rates, sampling"| nb03
     pkg -->|"exact, models, sampling"| script
     configs --> script
     script -->|writes| data
     data -->|"read by"| nb02
+    data -->|"read by"| nb03
     tests -. checks .-> pkg
     refimpl -. reference values .-> tests
     papers -. reference values .-> tests
@@ -179,8 +184,9 @@ flowchart TD
 | [`tests/test_limits.py`](code/cooling_tn/tests/test_limits.py) | Checks (a)–(j) listed in `AGENTS.md`, including the comparison with the reference implementation (data in [`tests/data/`](code/cooling_tn/tests/data/reference_N3_seed1_mean.txt)) and the rate model; (h) and (i) are skipped until the TEBD loop exists | 37 passing tests, 4 skipped (TODO) |
 | [`Passive_cooling_stochastic_directions.py`](code/reference/Passive_cooling_stochastic_directions.py) | Reference implementation of the protocol (Python port of the Mathematica notebook): N = 3 XYZ chain, one density matrix per random schedule | run with `--seed` and `--outdir` |
 | [`many_body_trajectories.py`](code/results/many_body_trajectories.py) | Results script: pure-state trajectories (N ≤ 6) in parallel from a YAML configuration in [`configs/`](code/results/configs); writes `data/<run_name>/` with `params.json`, `energies.csv` and a log | `build_hamiltonian`, `main`; task `pixi run trajectories` |
-| [`01_single_qubit.ipynb`](code/simulations/01_single_qubit.ipynb) | One qubit: one collision, stationary state and its regimes against the rate model, relaxation along schedules of the reference implementation; the N = 3 reference chain as a cascade | Sections 1–5, each plot commented |
-| [`02_many_body.ipynb`](code/simulations/02_many_body.ipynb) | N = 3 stationary states, N = 4 schedules at weak and strong coupling, N = 6 trajectories of the XXZ chain and 2 × 3 lattice, explained with the rate model | Sections 1–3, each plot commented |
+| [`01_single_qubit.ipynb`](code/simulations/01_single_qubit.ipynb) | One qubit: the exact averaged map and its structure, one collision, cooling and heating per collision, stationary state over (γ, t_M), relaxation along random schedules | Sections 1–5, each plot commented |
+| [`02_many_body.ipynb`](code/simulations/02_many_body.ipynb) | N = 3 stationary states, N = 4 schedules at weak and strong coupling, N = 6 trajectories of the XXZ chain and 2 × 3 lattice, explained with the spectrum, selection rules and conservation laws | Sections 1–3, each plot commented |
+| [`03_rate_model.ipynb`](code/simulations/03_rate_model.ipynb) | The rate model: motivation, step-by-step construction, and test against the exact results of notebooks 01 and 02 | Sections 1–5, each plot commented |
 
 ## How to run
 
@@ -188,56 +194,52 @@ The environment is pinned with pixi (`pixi.lock`, platforms linux-64 and osx-arm
 
 ## Results
 
-### Single qubit and the reference chain (notebook 01)
+### Single qubit (notebook 01)
 
-[`01_single_qubit.ipynb`](code/simulations/01_single_qubit.ipynb) studies one qubit, $H_S = (\omega_S/2)\sigma_z$, with $\omega_M$ uniform on $[0.1, 3]\omega_S$ and isotropic directions. It also studies the $N = 3$ XYZ chain of the reference implementation. It runs in about 8 minutes with 4 worker processes:
+[`01_single_qubit.ipynb`](code/simulations/01_single_qubit.ipynb) studies one qubit, $H_S = (\omega_S/2)\sigma_z$, with $\omega_M$ uniform on $[0.1, 3]\omega_S$ and isotropic directions. It uses the exact averaged map and the random schedules of `cooling_tn`, and runs in about 3 minutes with 4 worker processes:
 
 ```bash
 pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01_single_qubit.ipynb
 ```
 
-**One collision.** For a fixed $\sigma_x\tau_x$ coupling a collision splits into two Rabi problems. The exchange $|\uparrow_S\downarrow_M\rangle \leftrightarrow |\downarrow_S\uparrow_M\rangle$ is resonant at $\omega_M = \omega_S$ and cools. The joint excitation $|\downarrow_S\downarrow_M\rangle \leftrightarrow |\uparrow_S\uparrow_M\rangle$ is off resonance by $\omega_M + \omega_S$ and heats, with a probability of order $\gamma^2/(\omega_M + \omega_S)^2$. Integrated over $\omega_M$, the cooling probability is $(\pi/2)\gamma\mathcal{J}(\gamma t_M)$, as the simulator confirms over $0.1 \le \gamma t_M \le 50$. Its growth with $\gamma t_M$ has three stages:
+**The averaged map.** At $\gamma = 0.1$, $t_M = 20$ the exact averaged map has no entries between populations and coherences (they are below $10^{-20}$). Its population block is the Markov matrix with $C = 0.0535$ and $H = 7.8\times10^{-4}$ per collision. Its eigenvalues are $1$, $1 - C - H = 0.946$, and a complex pair of modulus $0.952$ for the coherences, which precess by $\omega_S t_M$ and decay by 4.8% per collision. The fixed point is $E_S = H/(C + H) = 0.0144$.
 
-- it grows as $\gamma^2 t_M$ (golden rule) while the resonance, of width $\sim 1/t_M$, narrows;
-- it peaks at $\gamma t_M \approx 2.4$, the first zero of $J_0$, where the on-resonance transfer is complete and the near-resonant detunings still add in phase;
-- beyond, it saturates at $\pi\gamma/2$, set by the power-broadened width $\gamma$.
+**One collision.** Cooling is a resonance at $\omega_M = \omega_S$, of width $\sim 2\pi/t_M$, or $\sim\gamma$ when power broadened. Heating is the joint excitation of qubit and meter, off resonance by $\omega_M + \omega_S$, with probability below $10^{-2}$ at $\gamma = 0.1$. Averaged over directions, the Rabi frequency varies as $\gamma\sin\theta$ and the fringes wash out.
 
-**Stationary state.** In the rate picture the excited population obeys $p \to p - Cp + H(1 - p)$. Hence $E_S(\rho_\infty) = \omega_S H/(C + H)$, and the relaxation rate is $C + H$ per collision. Since $H \propto \gamma^2$ always, the cooling limit has two regimes:
+**Cooling and heating per collision.** $C \approx 0.35\gamma^2 t_M$ while $\gamma t_M \lesssim 0.5$, the area of a narrowing resonance. It then saturates at $C \approx 0.40$–$0.45\gamma$, after an overshoot to $0.58\gamma$ near $\gamma t_M \approx 2.5$. $H \approx 0.077\gamma^2$, independent of $t_M$. Hence $E_\infty \approx H/C \approx 0.22/t_M$ when $t_M$ limits, and $\approx 0.18\gamma$ when $\gamma$ limits.
 
-- $E_S \approx 0.659/(\pi t_M) = 0.21/t_M$ while $C \propto \gamma^2 t_M$ ($\gamma t_M \lesssim 1$), independent of $\gamma$;
-- $E_S \approx 0.659 \cdot 8\gamma/(3\pi^2) = 0.18\gamma$ once $C$ saturates ($\gamma t_M \gg 1$), independent of $t_M$.
+**Stationary state.** Over the $(\gamma, t_M)$ plane the two regimes meet near $\gamma t_M \approx 2.4$. There is no cooling for $\gamma \gtrsim 3\omega_S$, where the excess energy is $0.30$–$0.64\omega_S$, around infinite temperature, nor for $t_M \lesssim 1/\omega_S$, where it is $0.38\omega_S$.
 
-The factor $0.659 = \omega_S/(\omega_S + \omega_{\min}) - \omega_S/(\omega_S + \omega_{\max})$ comes from the finite window; this factor is derived here. The rate model matches the exact averaged map within 4% for $\gamma \le 0.1\omega_S$ at all $t_M$ from 1 to $10^4/\omega_S$, including the dip near $\gamma t_M \approx 2.4$. It deviates by up to 30% at $\gamma \approx 0.3$–$0.5\omega_S$, where the heating is no longer perturbative. It fails for $\gamma \gtrsim \omega_S$: there the collision is a strong, unselective interaction and the stationary state is close to infinite temperature ($E_S \approx 0.4$–$0.6\omega_S$). The model, which keeps resonant cooling and perturbative heating, would instead predict inversion.
-
-**Relaxation along random schedules (reference implementation).** A copy of the reference script, changed only in its parameters (one qubit), produces 40 schedules at three points. In the $t_M$-limited ($\gamma t_M = 0.56$) and $\gamma$-limited ($\gamma t_M = 10$) cases, the schedule mean relaxes exponentially with the rate $C + H$ of the rate model, once every 93 and 22 collisions, to the exact stationary energy. Single schedules are smooth when the transfer per collision is small. They become staircases when a resonant collision transfers most of the excitation at once ($\gamma t_M = 10$). At $\gamma = 0.56\omega_S$ relaxation takes a few collisions, and the model's stationary energy is 16% below the exact and reference values.
-
-**Three spins with the reference parameters.** The reference implementation, run unchanged, cools the open XYZ chain ($J_a = (1, 1.2, 0.7)$, $\gamma = 0.08$, $t_M = 30$, $\omega_M$ on $[0, 10]$). Its levels are Kramers doublets at $-3.90$, $0$, $1.36$ and $2.53J$, and the all-up state lies 96% in the $1.36J$ doublet. The rate model evolves the populations through the cascade. It follows the mean of the reference schedules within its statistical error at all times (e.g. $0.70 \pm 0.14J$ against $0.76J$ at $tJ = 3000$).
-
-In this saturated regime ($\gamma t_M = 2.4$) the downward probabilities are nearly equal for all six transitions, 0.016–0.018 per collision, whatever their Bohr frequency, because the flat window weights all resonances equally. The slowest step is the decay of the $0J$ doublet, which is also refilled from above, so the stationary excess energy ($0.022J$) is reached only after about $10^4/J$.
+**Random schedules.** The mean of 40 schedules equals the averaged map's prediction within its statistical error at all three points: $0.0203 \pm 0.0003$ against $0.0204$, $0.0174 \pm 0.0004$ against $0.0169$, and $0.1612 \pm 0.0013$ against $0.1600$. It relaxes at the rate $C + H$. Single schedules are smooth at $\gamma t_M = 0.56$, where each collision transfers a few percent of the excitation. At $\gamma t_M = 10$ they are staircases, because a resonant collision swaps most of the excitation at once.
 
 ### Many-body cooling (notebook 02)
 
-[`02_many_body.ipynb`](code/simulations/02_many_body.ipynb) follows three systems:
-
-- the isotropic Heisenberg chain with $N = 3$ (stationary states);
-- the anisotropic chain $J_a = (J, 1.2J, 0.7J)$ with $N = 4$ (schedules);
-- the XXZ model $J_a = (J, J, 1.4J)$ with $N = 6$, on a chain and on a $2\times3$ square lattice (pure-state trajectories).
-
-It runs in about 6 minutes with 4 worker processes. It reads the $N = 6$ trajectories from `data/fig7b_xxz_chain/`, `data/fig7b_xxz_chain_early/` and `data/fig7_xxz_square_2x3/`; each is made by `pixi run trajectories --config code/results/configs/<run_name>.yml --workers 4` in 15–25 minutes, with the commands in `README.md`.
+[`02_many_body.ipynb`](code/simulations/02_many_body.ipynb) follows three systems with the exact methods: the isotropic Heisenberg chain with $N = 3$ (stationary states), the anisotropic chain $J_a = (J, 1.2J, 0.7J)$ with $N = 4$ (schedules), and the XXZ model $J_a = (J, J, 1.4J)$ with $N = 6$ on a chain and on a $2\times3$ square lattice (pure-state trajectories). It runs in about 5 minutes with 4 worker processes. It reads the $N = 6$ trajectories from `data/fig7b_xxz_chain/`, `data/fig7b_xxz_chain_early/` and `data/fig7_xxz_square_2x3/`; each was made by `pixi run trajectories --config code/results/configs/<run_name>.yml --workers 4` in 15–25 minutes, with the commands in `README.md`.
 
 ```bash
 pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_many_body.ipynb
 ```
 
-**Three spins.** The isotropic chain has a ground doublet at $-4J$, a doublet at $0$ and a quartet at $2J$; in terms of swap operators $P_{ij}$, $H = 2(P_{12} + P_{23}) - 2$. The stationary energy has the qubit's two regimes: $E_S \approx 0.48J/(t_M J)$ when $t_M$ limits, and $E_S \approx 0.3\gamma$ when $\gamma$ limits. The prefactor of the first is larger than the qubit's 0.21 because heating can reach six excited states, with energies $4J$ and $6J$. The rate model gives each stationary population as the heating influx divided by the cooling outflow ($0.0079$ and $0.0029$ at $t_M = 10/J$). It reproduces the exact energies within 5% for $\gamma \le 0.1J$ and within 15% at $\gamma \approx 0.3J$. For $\gamma \gtrsim 1J$ cooling fails and the state is close to infinite temperature ($4J$).
+**Three spins.** The stationary energy has the qubit's regimes. When $t_M$ limits, $E_S \approx 0.48J/(t_M J)$; the prefactor is larger than the qubit's because heating reaches six excited states, at $4J$ and $6J$. When $\gamma$ limits, $E_S \approx 0.3\gamma$. For $\gamma \gtrsim 3J$, when the coupling exceeds the level spacing, there is no cooling and the state approaches infinite temperature, $4J$ above $E_0$.
 
-**Four spins: weak and strong coupling.** For $\gamma = 0.8$, $2$ and $4\Delta$ ($\Delta = 2.13J$ the gap) the collisions do not resolve energies. The resonances are wider than the level spacings, and the rate model does not apply (its escape probabilities exceed one). The chain settles in mixed states with excess energies $1.44$, $3.82$ and $5.29J$ (infinite temperature: $6.28J$) and trace distances $0.42$–$0.89$ from the ground state.
+**Four spins.** At strong coupling ($\gamma = 0.8$, $2$ and $4\Delta$) collisions do not resolve energies. The chain settles in mixed states with excess energies $1.44$, $3.82$ and $5.29J$ (infinite temperature: $6.28J$) and trace distances $0.42$–$0.89$ to the ground state. At $\gamma = 0.04\Delta$ it cools to $0.056 \pm 0.006J$ at $tJ = 9000$. The ratio of $E_S/\Delta$ to the trace distance falls to $1.1$: at late times the remaining excitation sits in the first excited level, so the gap transition is the last step of the cascade and the fidelity bound becomes tight.
 
-For $\gamma = 0.04\Delta$ the chain cools to $0.06J$ within $10^4/J$. The rate model reproduces the mean of 10 schedules within 1.3 standard errors at all times, for both the energy and the trace distance. The bottleneck is the last step. The gap transition, from the first excited level to the ground state with probability $0.022$ per collision, is the slowest mode of the cascade and sets the relaxation time, $45$ collisions $= 1340/J$; higher levels empty 1.5–2.5 times faster.
+**Six spins.** Single trajectories are staircases between eigenstates. $S^z_{\mathrm{tot}}$ conservation requires at least three clicks from the all-up state to the ground state; 4–7 are observed. The all-up state is left with probability $0.043 \pm 0.006$ per collision on the chain and $0.027 \pm 0.010$ on the lattice. The first jumps land on the one-magnon levels allowed by the single-site selection rule, with no preference for the size of the step. On the lattice one of these levels, at a Bohr frequency of $12.2J$, lies outside the window $[0, 10J]$ and is never reached. Within $2\times10^4/J$, 6 of 8 chain trajectories and 4 of 8 lattice trajectories reach the ground state. One chain trajectory is excited again out of the ground state by a single click.
 
-**Six spins: staircases and the first step.** The all-up state is an eigenstate of the XXZ model, which conserves $S^z_{\mathrm{tot}}$. Every click flips one spin, and the ground state lies at $S^z_{\mathrm{tot}} = 0$, so a trajectory needs at least three clicks and is a staircase of plateaus at eigenenergies. The rate model predicts an escape probability from the all-up level of $0.041$ per collision on the chain; 56 trajectories give $0.043 \pm 0.006$. The first jump goes, with nearly equal probability, to the six one-magnon levels, whose Bohr frequencies, $1.3$ to $9.0J$, all lie in the window. In this saturated regime a transition's probability depends on whether its Bohr frequency lies in the window, not on its size, and the observed fractions agree with the model.
+### The rate model (notebook 03)
 
-The model's mean energy agrees with the trajectories within 1–3 standard errors. It is slightly ahead at $tJ = 2000$ (excess $14.3J$ against $15.6 \pm 0.4J$). Six of 8 long trajectories reach the ground state within $2\times10^4/J$. One of them is excited again by a single click; the model's heating probability, $5.6\times10^{-5}$ per collision, predicts 0.03 such events in the 540 collisions spent in the ground state. The $2\times3$ lattice cools more slowly. It starts higher, $24.1J$ above $E_0$ against $18.4J$ for the chain, and it leaves the all-up state less often: the model gives $0.035$ per collision, and 8 trajectories give $0.027 \pm 0.010$. Flipping a spin with three neighbours costs more Ising energy, and one of the six one-magnon levels lies $12.2J$ below the all-up state, outside the window, so only five first steps are open. The model agrees with the 8 lattice trajectories at all times, and 4 of them reach the ground state within $2\times10^4/J$.
+[`03_rate_model.ipynb`](code/simulations/03_rate_model.ipynb) motivates the rate model with the results of notebooks 01 and 02, constructs it step by step (see [Methods](#rate-cascade-model)), and tests it against the exact results. It runs in about 6 minutes with 4 worker processes and reads the same data folders as notebook 02:
+
+```bash
+pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/03_rate_model.ipynb
+```
+
+The central step of the construction, that the area of the cooling resonance is $(\pi/2)\gamma\mathcal{J}(\gamma t_M)$, is confirmed by the one-collision simulator for $0.1 \le \gamma t_M \le 50$. Against the exact results:
+
+- **One qubit.** $C$ is exact to $10^{-3}$. $H$ is within 0.5% at $\gamma = 0.01$ and 1–6% too small at $\gamma = 0.1$, where the second-order heating starts to miss higher orders. The stationary energy is within 4% for $\gamma \le 0.1\omega_S$ at all $t_M$. For $\gamma \ge 3\omega_S$ the model fails and predicts inversion, because it keeps cooling saturated ($\propto\gamma$) but heating perturbative ($\propto\gamma^2$).
+- **Three spins.** The model is within 1% along $t_M = 63/J$ for $\gamma \le 0.07J$, and within 5% over the plane for $\gamma \le 0.1J$. It explains the prefactor $0.48$ through stationary populations of $0.0079$ and $0.0029$ in the excited levels.
+- **Four spins.** The cascade is reproduced within 1.3 standard errors, for the energy and the trace distance. The slowest mode is the gap transition, $0.0224$ per collision ($1340/J$). For $\gamma \ge 0.8\Delta$ the model does not apply: its escape probabilities exceed one.
+- **Six spins.** The model predicts the escape from the all-up state ($0.041$ on the chain, $0.035$ on the lattice) and equal branching over the first steps whatever their size; both agree with the trajectories within one standard error. The mean energy lies within the error bands, but runs 1–3 standard errors ahead of the 56 chain trajectories at early times. The predicted heating out of the ground state gives 0.03 expected events, against one observed.
 
 No tensor-network results exist yet.
 
@@ -251,7 +253,7 @@ The following points were decided without being certain, or could not be verifie
 - **Environment.** The lock file covers linux-64 (cloud sessions, cluster) and osx-arm64; the operating system of the laptop used for this project is not known. pixi resolved Python 3.15, released days before the setup; no incompatibility was seen (all tests pass), but pinning an older minor version is an option if a package lags behind.
 - **DMRG starting state.** DMRG without conserved charges starts from a product state with every spin along a generic direction ($\theta = 1$, $\phi = 0.7$), because a basis state such as all-up is an eigenstate of the XXZ chain and DMRG would stay in its symmetry sector. DMRG agrees with exact diagonalization for the tested models; models with a (quasi-)degenerate ground-state manifold need care when the first excited state is computed with an orthogonality constraint.
 - **Test tolerances for asymptotic formulas.** The cooling limit of Eq. 20 of Ref. [1] and the stationary energy of the rate model are checked to 3%, and the transition probability of Eq. 31 to 1%, with exact quadratures as reference. The tolerances follow the corrections stated in App. C 6 of Ref. [1] (relative corrections of order $\max(\omega_S, \gamma, 1/t_M)/\omega_{M,\max}$ and $1/(\omega_S t_M)$); the measured deviations were 1–2% and 0.4%.
-- **Decision: the reference implementation is the only benchmark.** The values of $\gamma$ quoted in the figures of Ref. [1] may be reported in another convention. Earlier comparisons, on branch `claude/zealous-meitner-jdf8mg`, found that different figures correspond to different factors relative to the reference implementation. Results are therefore compared only with the reference implementation, whose convention this code shares exactly (check (d)), and published parameter values are used as parameters, not as benchmarks.
+- **Decision: the reference implementation defines the protocol; the notebooks report only results of `cooling_tn`.** The agreement of `cooling_tn` with the reference implementation is checked in the tests (check (d), same random numbers, $10^{-12}$), so the notebooks do not repeat it. The values of $\gamma$ quoted in the figures of Ref. [1] may be reported in another convention: earlier comparisons, on branch `claude/zealous-meitner-jdf8mg`, found that different figures correspond to different factors relative to the reference implementation. Published parameter values are therefore used as parameters, not as benchmarks.
 - **Resolved: one coupling direction per collision, shared by all meters.** Eq. 24 of Ref. [1] writes the couplings $A_i(\theta, \phi)$ with common angles, while the text of Sec. III A calls the $A_i$ "independently and identically distributed". The reference implementation draws one direction per collision for all meters, and this code now does the same (`isotropic_shared`); the other reading stays available as `isotropic_independent`. For $N = 3$ the two gave the same stationary energy within 0.6% and relaxation rates within a few percent (an earlier Monte Carlo comparison). The rate model gives identical rates for both, since to second order every meter is an independent channel. Differences in the fluctuations between trajectories were not examined.
 - **Decision: the window of $\omega_M$.** The window is chosen per system so that it contains the Bohr frequencies of a path to the ground state: $[0.1, 3]\omega_S$ for the qubit, $[0, 1.1 \times (E_{\max} - E_0)]$ for $N = 3$, $[0, E_{\max} - E_0]$ for $N = 4$, and $[0, 10J]$ for $N = 6$. A wider window lowers $p$ and slows every resonant transition. A narrower one closes the transitions with large Bohr frequencies, such as one of the six first steps of the $2\times3$ lattice ($\Omega = 12.2J$). How to choose the window without knowing the spectrum, at large $N$, is part of the main study.
 - **Rate model.** [`rates.py`](code/cooling_tn/rates.py) assumes:
