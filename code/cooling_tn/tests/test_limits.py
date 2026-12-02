@@ -398,6 +398,24 @@ def test_qubit_averaged_map_fixed_point():
     np.testing.assert_allclose(rho[0, 0].real, H / (C + H), rtol=1e-9)
 
 
+def test_qubit_averaged_map_structure():
+    """(e) Isotropic directions with 3 equally spaced phi: rotating n about z only multiplies the coherences by
+    exp(+-i phi), so after the phi-average the averaged map does not couple populations and coherences, the populations
+    follow the Markov matrix [[1 - C, H], [C, 1 - H]], and the fixed point has excited population H/(C + H)
+    (paper 1, Eqs. 17-18). gamma = 0.1, t_M = 20, omega_M uniform on [0.1, 3]. Exact up to rounding.
+    """
+    dirs, w = sampling.isotropic_quadrature(16, 3)
+    S = exact.qubit_averaged_maps(0.1, [20.0], 0.1, 3.0, 400, dirs, w, chunk_size=100_000)[0]
+    pop, coh = [0, 3], [1, 2]
+    np.testing.assert_allclose(S[np.ix_(pop, coh)], 0.0, atol=1e-12)
+    np.testing.assert_allclose(S[np.ix_(coh, pop)], 0.0, atol=1e-12)
+    C, H = exact.qubit_cooling_heating(S)
+    np.testing.assert_allclose(S[0, 0].real, 1.0 - C, atol=1e-12)
+    np.testing.assert_allclose(S[3, 3].real, 1.0 - H, atol=1e-12)
+    E = exact.qubit_steady_state_energies(0.1, [20.0], 0.1, 3.0, 400, dirs, w, chunk_size=100_000)[0]
+    np.testing.assert_allclose(E, H / (C + H), rtol=1e-8)
+
+
 @pytest.mark.parametrize("gamma, t_M", [(1e-2, 1e3), (1e-3, 1e2)])
 def test_qubit_xx_cooling_limit_broad_distribution(gamma, t_M):
     """(e) Steady-state energy for XX coupling and omega_M uniform on [0, omega_max], omega_max = 100 omega_S:
@@ -449,6 +467,21 @@ def test_qmc_stationary_energy_single_qubit():
     cfg = sampling.SamplingConfig(gamma=0.562, splitting="uniform", coupling="isotropic_shared", omega_min=0.1, omega_max=3.0)
     E = exact.stationary_excess_energies(models.single_qubit(1.0), [0], cfg, [10.0], m_log2=12, seed=4, chunk_size=4096)
     np.testing.assert_allclose(E[0], 0.16005, rtol=0.01)
+
+
+def test_single_site_weights():
+    """(g) Levels reached from the all-up state of the N = 6 XXZ chain by one Pauli operator: the weights add up to
+    3 N; sigma_z leaves the state in its own level (weight N there), and sigma_x, sigma_y reach exactly the six
+    one-magnon levels (S^z conservation; each doubly degenerate with its spin-flipped partner). Exact up to rounding.
+    """
+    H = models.heisenberg_chain(6, 1.0, 1.0, 1.4)
+    psi = np.zeros(64)
+    psi[0] = 1.0
+    E, W = exact.single_site_weights(H, psi, range(6), 1e-9)
+    np.testing.assert_allclose(W.sum(), 18.0, rtol=1e-12)
+    start = int(np.argmin(np.abs(E - 7.0)))
+    np.testing.assert_allclose(W[start], 6.0, rtol=1e-12)
+    assert np.sum(W > 1e-10) == 7  # the all-up level and six one-magnon levels
 
 
 def test_trace_distance():

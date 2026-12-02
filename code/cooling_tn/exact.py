@@ -465,6 +465,25 @@ def stationary_excess_energies(
     return np.array([np.trace(channel_fixed_point(S_t, tol=1e-9) @ Hs).real - E0 for S_t in S])
 
 
+def single_site_weights(H: SpinHamiltonian, psi: np.ndarray, sites: Sequence[int], degeneracy_tol: float) -> tuple[np.ndarray, np.ndarray]:
+    """Energy levels of H_S reached from the system state psi by one single-site Pauli operator.
+
+    Returns the level energies (ascending; degenerate eigenvalues within ``degeneracy_tol`` form one
+    level) and, for each level A, the weight W_A = sum_{i in sites} sum_{a = x, y, z} ||P_A sigma_a,i psi||^2,
+    with P_A the projector on level A. The weights add up to 3 len(sites). A meter on site i can drive
+    a transition from psi to level A in one collision only if W_A > 0 (selection rule).
+    """
+    E, V = np.linalg.eigh(system_hamiltonian(H).toarray())
+    level = np.concatenate([[0], np.cumsum(np.diff(E) > degeneracy_tol)])
+    energies = np.array([E[level == k].mean() for k in range(level[-1] + 1)])
+    weights = np.zeros(energies.size)
+    for i in sites:
+        for a in AXES:
+            amp = V.conj().T @ (pauli_string({i: a}, H.N) @ np.asarray(psi))
+            weights += np.bincount(level, weights=np.abs(amp) ** 2, minlength=energies.size)
+    return energies, weights
+
+
 def trace_distance(rho: np.ndarray, sigma: np.ndarray) -> float:
     """(1/2) || rho - sigma ||_1 for Hermitian matrices."""
     return float(0.5 * np.abs(np.linalg.eigvalsh(rho - sigma)).sum())
@@ -541,7 +560,7 @@ def pure_trajectory_energies(
 # ----------------------------------------------------------------------------------------
 
 
-def qubit_steady_state_energies(
+def qubit_averaged_maps(
     gamma: float,
     t_values: Sequence[float],
     omega_min: float,
@@ -551,15 +570,16 @@ def qubit_steady_state_energies(
     direction_weights: np.ndarray,
     chunk_size: int,
 ) -> np.ndarray:
-    """Exact stationary excess energy E_S(rho_inf) / omega_S of one qubit (paper 1, Fig. 2).
+    """Exact averaged one-collision map of one qubit (paper 1, Eq. 3) as superoperators, shape (len(t_values), 4, 4).
 
     H_S = (omega_S / 2) sigma_z with omega_S = 1 (the unit), coupling (gamma/2)(n.sigma) tau_x,
     omega_M uniform on [omega_min, omega_max] (midpoint rule with ``n_omega`` nodes), directions
     n from a quadrature (``directions`` (m, 3), ``direction_weights`` summing to 1; a single
-    direction (1, 0, 0) gives the XX coupling). The averaged map (Eq. 3) is built from exact
-    4x4 propagators; its fixed point gives E_S = Tr[(H_S - E0) rho] = rho_up,up (Eq. 9).
-    Returns an array over ``t_values``. The quadrature must resolve the oscillation period
-    2 pi / t in omega_M: check convergence in ``n_omega`` and in the direction quadrature.
+    direction (1, 0, 0) gives the XX coupling). Every realization is propagated with its exact
+    4x4 collision Hamiltonian; the only approximation is the quadrature, which must resolve the
+    oscillation period 2 pi / t in omega_M (check convergence in ``n_omega`` and in the direction
+    quadrature). Row-major vec(rho): index 0 = rho_up,up, 1 = rho_up,down, 2 = rho_down,up,
+    3 = rho_down,down.
     """
     from .models import single_qubit
     from .sampling import isotropic_coupling_matrices
@@ -578,6 +598,35 @@ def qubit_steady_state_energies(
         K = isotropic_coupling_matrices(dirs[sl], gamma)
         Hb = collision_hamiltonians_dense(Hm, 1, [0], om[sl, None], K[:, None])
         S += averaged_system_channels(Hb, w[sl], t_values, 1)
+    return S
+
+
+def qubit_cooling_heating(S: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Cooling C = P(down <- up) and heating H = P(up <- down) per collision from qubit superoperators (..., 4, 4).
+
+    For the averaged map with directions averaged over at least 3 equally spaced phi, populations are not
+    coupled to coherences, and the populations evolve by the Markov matrix [[1 - C, H], [C, 1 - H]].
+    """
+    S = np.asarray(S)
+    return S[..., 3, 0].real, S[..., 0, 3].real
+
+
+def qubit_steady_state_energies(
+    gamma: float,
+    t_values: Sequence[float],
+    omega_min: float,
+    omega_max: float,
+    n_omega: int,
+    directions: np.ndarray,
+    direction_weights: np.ndarray,
+    chunk_size: int,
+) -> np.ndarray:
+    """Exact stationary excess energy E_S(rho_inf) / omega_S of one qubit (paper 1, Fig. 2).
+
+    Fixed point of the averaged map of ``qubit_averaged_maps`` (same arguments); E_S = Tr[(H_S - E0) rho]
+    = rho_up,up (Eq. 9). Returns an array over ``t_values``.
+    """
+    S = qubit_averaged_maps(gamma, t_values, omega_min, omega_max, n_omega, directions, direction_weights, chunk_size)
     return np.array([channel_fixed_point(S_t, tol=1e-9)[0, 0].real for S_t in S])
 
 
