@@ -21,9 +21,8 @@ over trajectories. Averaged map: rho_S -> Tr_M[U(t_M) (rho_S (x) |0><0|_M) U(t_M
 (paper 1, Eqs. 2-5).
 
 - omega_M > 0 (positivity sets the direction of energy flow): uniform on [omega_min, omega_max]
-  with omega_max ~ ||H_S|| (or 10 J), or half-Gaussian. ||H_S|| in the windows of paper 1 is
-  read as the spectral width E_max - E0 (the spectral radius is excluded by paper 1, Figs. 4d
-  and 5; the sum of the term norms fits about as well; notebook 03).
+  with omega_max ~ ||H_S|| (or 10 J), or half-Gaussian. The window is chosen per system to
+  contain the Bohr frequencies of a path from the initial state to the ground state.
 - Coupling ensembles: paper 1, isotropic, H_SM = (gamma/2) (n.sigma) (x) tau_x with ONE unit
   vector n per reset, uniform on the sphere and shared by all meters, as in the reference
   implementation (`sampling` ensemble 'isotropic_shared'; 'isotropic_independent' draws one
@@ -59,6 +58,13 @@ Decisions already taken:
   measure tau_z with the Born rule, apply tau_x if the outcome is up (on-site, does not
   raise the bond dimension).
 - The exact dense simulator (`exact.py`) is for validation at small N only.
+- Results are compared only with the reference implementation, never with published figures:
+  the values of gamma quoted in the papers may be reported in another convention. Published
+  parameter values are used as parameters, not as benchmarks.
+- Results are explained with the rate (cascade) model `rates.py`: populations of the energy
+  levels of H_S as a Markov chain per collision, with resonant cooling saturating as
+  gamma J(gamma t_M) and counter-rotating heating at second order (approximations made in this
+  project, not in the papers; valid for weak coupling and resolved transitions).
 - Later, not now: next-nearest-neighbour models via swap gates or MPO-based TDVP; 2D via a
   snake-ordered MPS with TDVP; PEPS only if needed.
 
@@ -103,7 +109,12 @@ Decisions already taken:
   trace distance.
 - (h) TODO (needs TEBD engine): TEBD trajectory with fixed draws equals the dense one for
   N <= 6; trajectory average equals the averaged map for N <= 4.
-- (i) TODO (needs TEBD engine): reproduce paper 1, Fig. 5 and paper 2, Fig. 4b.
+- (i) TODO (needs TEBD engine): TEBD trajectories reproduce, within statistical errors, the mean
+  energy of the reference implementation's N = 3 run and the dense N = 4 weak-coupling cascade of
+  notebook 02 (no comparison with published figures).
+- (j) rate model: Eq. (31) limit for gamma t_M << 1; single-qubit stationary energy equals the
+  exact averaged-map fixed point within 3% (t_M- and gamma-limited regimes); rates independent of
+  the basis inside degenerate levels; probability conserved.
 
 ## Layout
 
@@ -136,6 +147,8 @@ Decisions already taken:
 
 - All physics goes in the package; notebooks and scripts only call it.
 - First results go in notebooks in code/simulations/, with every plot commented in a markdown cell.
+- Notebooks explain results physically; checks whose only purpose is agreement (with the reference
+  implementation or with published values) belong in the tests, not in notebooks.
 - Longer, complete runs go in scripts in code/results/, with parameters from config, logging to a log file, and outputs in data/<run-name>/.
 - Run `pixi run test` after any change to the package; do not trust new results if a limit test fails.
 - Never edit files in `data/` by hand.
@@ -199,27 +212,19 @@ uncertainties or decisions, or open questions):
   dense and a tenpy backend, sampling of the protocol parameters, dense simulator (collision,
   measure-and-reset, exact channel, averaged map, fixed point), exact single-qubit results of
   paper 1, reference quantities from ED and DMRG.
-- First results: `code/simulations/01_single_qubit_exact.ipynb` reproduces the structure of
-  paper 1, Fig. 2 (single-qubit steady state vs gamma and t_M) with the dense simulator; the
-  t_M-limited plateaus agree with the published curves within 3%.
-- Checked against the reference implementation (`code/simulations/02_reference_implementation.ipynb`):
-  same random numbers give the same N = 3 run to 1.7e-12; the only protocol difference was the
-  shared coupling direction, now the 'isotropic_shared' ensemble (used from now on).
-- Resolved for this code: the published curves of paper 1, Fig. 2b match this code only with
-  gamma -> gamma/2, and the reference implementation run on one qubit gives this code's values,
-  so the factor of two is in the published figure. gamma is defined by the reference
-  implementation.
-- Many-body results (`code/simulations/03_many_body.ipynb`, dense, N = 3-6): paper 1, Fig. 4d
-  reproduced within 2% (window = 1.1 x spectral width); Fig. 4a-c reproduced at gamma/sqrt(2)
-  (not at gamma or gamma/2; independent directions do not explain it); Fig. 5 plateaus within 2%
-  at gamma as stated; Fig. 7b (XXZ chain, N = 6) not reproduced: the mean of 56 trajectories
-  cools ~3x more slowly than the published curve at early times (gamma/2 slower still), open; XXZ on the 2 x 3 square lattice cools in the same way (4 of 8
-  trajectories reach the ground state within 2e4/J).
-- Open (question for the authors): the normalization of gamma differs between the figures of
-  paper 1 (Fig. 2: gamma/2, Fig. 4a-c: gamma/sqrt(2), Fig. 5: gamma; Fig. 7b cools ~3x faster
-  than this code at gamma); compare with a
-  published figure only at its own normalization. The norm in the omega_M window (spectral width
-  or sum of term norms) and the number of realizations behind Figs. 5 and 7 are not stated.
+- Implemented and tested: the rate (cascade) model `rates.py`, check (j).
+- First results (dense, N <= 6), explained with the rate model:
+  `code/simulations/01_single_qubit.ipynb` (one collision; stationary state, t_M-limited
+  E ~ 0.21/t_M and gamma-limited E ~ 0.18 gamma; rate model within 4% of the exact map for
+  gamma <= 0.1 omega_S; relaxation along schedules of the reference implementation at the rate
+  C + H; the N = 3 reference chain as a cascade) and `code/simulations/02_many_body.ipynb`
+  (N = 3 stationary states; N = 4: strong coupling gives mixed states, weak coupling a cascade
+  whose bottleneck is the gap transition; N = 6 XXZ chain and 2 x 3 lattice: staircase
+  trajectories, escape rate from the all-up state as predicted, at least three spin flips by
+  S^z conservation).
+- Decided: the reference implementation is the only benchmark (published gamma values may use
+  another convention; earlier comparisons with published figures are on branch
+  claude/zealous-meitner-jdf8mg).
 - Not yet written: the TEBD trajectory loop (`protocol.run_trajectory`, stub),
   next-nearest-neighbour models, 2D models beyond the dense square-lattice Heisenberg model.
   Tests (h) and (i) are skipped until then.

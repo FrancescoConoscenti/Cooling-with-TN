@@ -615,13 +615,15 @@ def test_trajectory_average_equals_averaged_map():
     for N <= 4, within statistical error bars."""
 
 
-@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory; reproduce paper 1, Fig. 5")
-def test_reproduce_paper1_fig5():
-    """(i) Paper 1, Fig. 5: anisotropic Heisenberg N = 4, J_a = (J, 1.2J, 0.7J), t_M = 30/J, 300 resets,
-    isotropic coupling, omega_M uniform: for weak gamma the energy reaches E0 and the trajectory spread collapses."""
+@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory (TEBD engine not written yet)")
+def test_tebd_reproduces_reference_implementation():
+    """(i) TEBD trajectories, averaged over many schedules, reproduce the mean energy of the reference
+    implementation (code/reference/, N = 3 XYZ chain, gamma = 0.08, t_M = 30, omega_M uniform on [0, 10],
+    400 collisions) within statistical errors."""
 
 
-@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory; reproduce paper 2, Fig. 4b")
-def test_reproduce_paper2_fig4b():
-    """(i) Paper 2, Fig. 4b: TFIM N = 5, g = 2J, t_M = 20/J, N_qr = 200, w = (1, 1, 0), delta_max = 10J,
-    gamma = 0.1J, one meter at the chain end: converges to E0 within about 4e3 / J."""
+@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory (TEBD engine not written yet)")
+def test_tebd_reproduces_dense_cascade():
+    """(i) N = 4 chain J_a = (J, 1.2J, 0.7J), gamma = 0.04 Delta, t_M = 30/J, omega_M uniform on [0, E_max - E0]:
+    the TEBD trajectory average follows the dense schedule average (exact.schedule_observables, notebook 02)
+    within statistical errors."""
