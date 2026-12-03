@@ -438,6 +438,25 @@ def test_qubit_xx_cooling_limit_broad_distribution(gamma, t_M):
     np.testing.assert_allclose(E, limit, rtol=0.10)  # gamma t_M = 10 and 0.1 are not deep in either limit
 
 
+@pytest.mark.parametrize("gamma, t_M", [(1e-1, 1e2), (1e-3, 1e2)])
+def test_qubit_isotropic_cooling_limit_broad_distribution(gamma, t_M):
+    """(e) Isotropic directions, omega_M uniform on [0, omega_max], omega_max = 100 omega_S: the fixed
+    point of the exact averaged map equals <gamma_perp^2> / (pi <gamma_perp J(gamma_perp t_M)>)
+    (paper 1, App. C 6-7; limit 8 gamma / (3 pi^2), Eq. C84), for gamma t_M = 10 and 0.1.
+
+    Quadrature as in notebook 01 (4 omega_M nodes per period 2 pi / t_M, 16 Gauss-Legendre nodes in
+    cos(theta), 3 phi; doubling the theta nodes changes E by < 1e-5). Tolerance 3%: corrections
+    O(max(omega_S, gamma, 1/t_M) / omega_max) = 1e-2, O(1/(omega_S t_M)) = 1e-2 and O(gamma^2) (App. C 6);
+    the observed deviations are 1.5%.
+    """
+    omega_max = 100.0
+    n_omega = int(np.ceil(4 * omega_max * t_M / (2 * np.pi)))
+    dirs, w = sampling.isotropic_quadrature(16, 3)
+    E = exact.qubit_steady_state_energies(gamma, [t_M], 0.0, omega_max, n_omega, dirs, w, chunk_size=200_000)[0]
+    dirs_f, w_f = sampling.isotropic_quadrature(200, 1)
+    np.testing.assert_allclose(E, exact.qubit_isotropic_cooling_limit_broad_finite_t(gamma, t_M, dirs_f, w_f), rtol=0.03)
+
+
 def test_weak_coupling_rate_isotropic_qubit():
     """(e) Paper 1, Eq. (31): P(down <- up) ~ (pi/2) gamma^2 t_M p(omega_S) |<down|A|up>|^2.
     For isotropic A = n.sigma the average |<down|A|up>|^2 = <n_x^2 + n_y^2> = 2/3.

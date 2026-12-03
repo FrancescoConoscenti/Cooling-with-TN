@@ -674,6 +674,29 @@ def qubit_isotropic_cooling_limit_broad(gamma: float) -> float:
     return 8.0 * gamma / (3.0 * np.pi**2)
 
 
+def qubit_isotropic_cooling_limit_broad_finite_t(
+    gamma: float, t_M: float, directions: np.ndarray, direction_weights: np.ndarray
+) -> float:
+    """E_S,inf ~ <gamma_perp^2> / (pi <gamma_perp J(gamma_perp t_M)>) for isotropic directions, broad omega_M.
+
+    Paper 1, App. C 6-7: for gamma, 1/t_M << |omega_S| << omega_max only the transverse coupling
+    gamma_perp = gamma sqrt(1 - (n.z)^2) changes the energy (Eq. C82); per direction the heating
+    is H = p0 gamma_perp^2 / 2 (Eq. C75, tail integrated to infinity) and C + H =
+    p0 (pi/2) gamma_perp J(gamma_perp t_M) (Eq. C77). Averaging C and H over directions (the
+    quadrature ``directions`` (m, 3), ``direction_weights`` summing to 1) before taking
+    E = H / (C + H) (Eqs. 17-18) gives this formula; p0 cancels. Paper 1 states only its limit
+    gamma t_M >> 1, 8 gamma / (3 pi^2) (Eq. C84); the finite-t_M form is written here.
+    Limit gamma t_M << 1: 1/(pi t_M), as for the XX coupling (Eq. 20).
+    """
+    direction_weights = np.asarray(direction_weights, dtype=float)
+    if not np.isclose(direction_weights.sum(), 1.0, rtol=0, atol=1e-12):
+        raise ValueError("direction weights must sum to 1")
+    gamma_perp = gamma * np.sqrt(1.0 - np.asarray(directions, dtype=float)[:, 2] ** 2)
+    heating = np.sum(direction_weights * gamma_perp**2) / 2.0  # H / p0
+    resonance = 0.5 * np.pi * np.sum(direction_weights * gamma_perp * bessel_j0_integral(gamma_perp * t_M))  # (C + H) / p0
+    return float(heating / resonance)
+
+
 def qubit_energy_estimate(gamma: float, t_M: float) -> float:
     """Qualitative estimate E_S ~ sqrt((gamma/2)^2 + 1/t_M^2), paper 1 Eq. (10) (black curves of Fig. 2)."""
     return float(np.sqrt((0.5 * gamma) ** 2 + 1.0 / t_M**2))

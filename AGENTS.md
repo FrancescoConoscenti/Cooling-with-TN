@@ -106,7 +106,8 @@ Decisions already taken:
   implementation (N = 3 XYZ chain, seed 1, data in `tests/data/`) to 1e-9.
 - (e) single qubit: XX probabilities equal Eqs. (C37)-(C39) of paper 1; averaged-map fixed
   point equals H/(C+H); the averaged qubit map with 3 equally spaced phi does not couple
-  populations and coherences, and its fixed point is H/(C+H); Eq. (20) within 3% for broad omega_M; Eq. (31) with the isotropic
+  populations and coherences, and its fixed point is H/(C+H); Eq. (20) within 3% for broad omega_M; isotropic directions, broad omega_M: fixed point equals
+  <gamma_perp^2>/(pi <gamma_perp J(gamma_perp t_M)>) (paper 1, App. C 6-7) within 3%; Eq. (31) with the isotropic
   average 2/3 within 1%; the quasi-Monte Carlo stationary energy (used for the many-body
   averaged maps) equals the quadrature value within 1%.
 - (f) Delta_sp = 2.134 J for paper 1's N = 4 chain; DMRG equals ED for E0, ||H_S|| and the
