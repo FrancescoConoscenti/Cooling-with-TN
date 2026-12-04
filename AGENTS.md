@@ -241,9 +241,10 @@ uncertainties or decisions, or open questions):
   lattice trajectories: staircases, at least three spin flips by S^z conservation, first steps
   fixed by the selection rule and the window), `code/simulations/02_many_body.ipynb` (the same
   questions with the reference procedure only: N = 3 relaxation and late-time energies, N = 4
-  as in 02b, N = 5 XXZ chain and five-site cluster with level and S^z-sector populations; the
-  N = 5 runs and the execution of the N = 3 and N = 5 cells are still to be done), and
-  `code/simulations/03_rate_model.ipynb` (the rate model: construction, and test against the
+  as in 02b, N = 4 XXZ chain and 2 x 2 plaquette with level and S^z-sector populations, computed
+  in the notebook from a parameter cell (N <= 5); N = 3: E_S ~ 0.50/t_M and ~ 0.29 gamma; XXZ:
+  sectors |S^z| = 2, 1, 0 fill one at a time; first step as in Eq. 31 with a flat window), and
+  `code/simulations/01b_rate_model.ipynb` (the rate model: construction, and test against the
   exact results of notebooks 01, 02 and 02b).
 - Decided: published gamma values are not used as benchmarks (they may use another convention;
   earlier comparisons with published figures are on branch claude/zealous-meitner-jdf8mg); the
