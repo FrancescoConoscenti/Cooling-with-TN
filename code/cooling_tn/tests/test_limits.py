@@ -332,6 +332,7 @@ def test_matches_reference_implementation():
     direction per reset shared by all meters, omega_M uniform on [0, 10], t_M = 30, 400 collisions,
     mean over 10 random schedules drawn from one generator with seed 1.
 
+    The schedules are computed with exact.schedule_states (used in notebook 02), sharing one generator.
     Reference data: lista1Mean_seed1.txt written by
     `python code/reference/Passive_cooling_stochastic_directions.py --seed 1 --outdir <dir>`.
     The random numbers are the same, so the agreement is exact up to rounding (observed 2e-12).
@@ -343,17 +344,31 @@ def test_matches_reference_implementation():
     E0 = reference.ed_lowest_energies(H, 1)[0]
     cfg = sampling.SamplingConfig(gamma=0.08, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=10.0)
     rng = np.random.default_rng(1)  # one stream for all schedules, as in the reference
-    rho0 = np.zeros((2**N, 2**N), dtype=complex)
-    rho0[0, 0] = 1.0  # all system spins up
-    energies = []
-    for _ in range(n_sched):
-        draws = [sampling.draw_reset(rng, cfg, N) for _ in range(n_coll)]
-        omega = np.array([o for o, _ in draws])
-        K = np.array([k for _, k in draws])
-        rhos = exact.channel_trajectory(H, range(N), omega, K, t_M, rho0, chunk_size=100)
-        energies.append(np.einsum("nij,ji->n", rhos, Hs).real - E0)
+    energies = [exact.schedule_excess_energies(H, range(N), cfg, t_M, n_coll, rng, chunk_size=100) for _ in range(n_sched)]
     np.testing.assert_allclose(ref[:, 0], t_M * np.arange(n_coll + 1), rtol=1e-14)
     np.testing.assert_allclose(np.mean(energies, axis=0), ref[:, 1], rtol=0, atol=1e-9)
+
+
+def test_level_and_sector_populations():
+    """(d) Observables of a schedule: the populations of the energy levels and of the S^z sectors are
+    non-negative and sum to one, give back Tr[H_S rho] - E0 and Tr[S^z rho], and are a delta on the
+    initial all-up state (a level of the XXZ chain and the sector S^z = N/2)."""
+    N = 3
+    H = models.heisenberg_chain(N, 1.0, 1.0, 1.4)
+    cfg = sampling.SamplingConfig(gamma=0.5, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=8.0)
+    rhos = exact.schedule_states(H, range(N), cfg, 3.0, 20, 7, chunk_size=10)
+    E, P = exact.level_populations(H, rhos, 1e-9)
+    assert P.min() > -1e-12
+    np.testing.assert_allclose(P.sum(axis=1), 1.0, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(P @ (E - E[0]), exact.excess_energies(H, rhos), rtol=0, atol=1e-10)
+    e_up = 1.4 * (N - 1)
+    np.testing.assert_allclose(P[0], (np.abs(E - e_up) < 1e-9).astype(float), atol=1e-12)
+    M, Q = exact.sz_sector_populations(rhos, N)
+    np.testing.assert_allclose(M, [1.5, 0.5, -0.5, -1.5])
+    np.testing.assert_allclose(Q.sum(axis=1), 1.0, rtol=0, atol=1e-12)
+    Sz = 0.5 * sum(exact.pauli_string({i: "Z"}, N) for i in range(N)).toarray()
+    np.testing.assert_allclose(Q @ M, np.einsum("nij,ji->n", rhos, Sz).real, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(Q[0], [1.0, 0.0, 0.0, 0.0], atol=1e-14)
 
 
 # ----------------------------------------------------------------------------------------

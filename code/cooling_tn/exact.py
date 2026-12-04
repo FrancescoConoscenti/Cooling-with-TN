@@ -3,8 +3,8 @@
 Register: N merged sites in MPS order. As a 2N-qubit register in numpy ``kron`` order
 the qubits are [s_0, m_0, s_1, m_1, ...] (system qubit of site i = qubit 2i, its meter =
 qubit 2i + 1), so the local index of site i is 2 s_i + m_i, exactly as in ``sites.py``.
-Pure states have dimension 4**N (use N <= 6); dense propagators and density matrices
-are meant for N <= 3. Sites that are not in ``meter_sites`` keep a frozen meter in
+Pure states have dimension 4**N (use N <= 6); dense propagators and system density
+matrices per schedule are affordable up to N = 5 (about 3 s per collision at N = 5). Sites that are not in ``meter_sites`` keep a frozen meter in
 |down> (zero splitting, no coupling).
 
 Contents:
@@ -15,6 +15,8 @@ Contents:
   trajectories and the exact channel;
 - the system channel rho_S -> Tr_M[U (rho_S (x) |down..><down..|) U^dagger] (paper 1,
   Eq. 2), its weighted average over sampled parameters (Eq. 3) and its fixed point;
+- one density matrix per random schedule (the procedure of the reference implementation),
+  and its observables: excess energy, populations of the energy levels and of the S^z sectors;
 - exact and asymptotic single-qubit results of paper 1 (Sec. II, App. C).
 """
 
@@ -489,21 +491,23 @@ def trace_distance(rho: np.ndarray, sigma: np.ndarray) -> float:
     return float(0.5 * np.abs(np.linalg.eigvalsh(rho - sigma)).sum())
 
 
-def schedule_observables(
+def schedule_states(
     H: SpinHamiltonian,
     meter_sites: Sequence[int],
     cfg: SamplingConfig,
     t_M: float,
     n_coll: int,
-    seed: int | np.random.SeedSequence,
+    seed: int | np.random.SeedSequence | np.random.Generator,
     chunk_size: int,
-) -> tuple[np.ndarray, np.ndarray]:
-    """One random schedule with one density matrix (as the reference implementation, paper 1 Fig. 5).
+) -> np.ndarray:
+    """System density matrix after each collision of one random schedule (the reference procedure).
 
-    Starts from all system spins up; draws the parameters of every collision with
-    ``sampling.draw_reset`` from ``default_rng(seed)``. Returns the excess energy
-    Tr[H_S rho] - E0 and the trace distance to the ground state after each collision
-    (arrays of length n_coll + 1). Requires a unique ground state.
+    The procedure of the reference implementation (code/reference/): all system spins up, meters
+    in |down>; every collision draws its parameters with ``sampling.draw_reset`` from
+    ``default_rng(seed)`` (a Generator is used as it is, so several schedules can share one stream,
+    as in the reference), evolves system and meters exactly for t_M and resets the meters with
+    the unconditional channel (no measurement outcome is sampled). Returns shape
+    (n_coll + 1, 2**N, 2**N); entry 0 is the initial state.
     """
     from .sampling import draw_reset
 
@@ -515,7 +519,45 @@ def schedule_observables(
     d = 2**H.N
     rho0 = np.zeros((d, d), dtype=complex)
     rho0[0, 0] = 1.0  # all system spins up
-    rhos = channel_trajectory(H, meter_sites, omega, K, t_M, rho0, chunk_size)
+    return channel_trajectory(H, meter_sites, omega, K, t_M, rho0, chunk_size)
+
+
+def excess_energies(H: SpinHamiltonian, rhos: np.ndarray) -> np.ndarray:
+    """Tr[H_S rho] - E0 for each system density matrix in ``rhos`` (shape (n, 2**N, 2**N))."""
+    Hs = system_hamiltonian(H).toarray()
+    E0 = np.linalg.eigvalsh(Hs)[0]
+    return np.einsum("nij,ji->n", rhos, Hs).real - E0
+
+
+def schedule_excess_energies(
+    H: SpinHamiltonian,
+    meter_sites: Sequence[int],
+    cfg: SamplingConfig,
+    t_M: float,
+    n_coll: int,
+    seed: int | np.random.SeedSequence | np.random.Generator,
+    chunk_size: int,
+) -> np.ndarray:
+    """Excess energy Tr[H_S rho] - E0 after each collision of one random schedule (``schedule_states``)."""
+    return excess_energies(H, schedule_states(H, meter_sites, cfg, t_M, n_coll, seed, chunk_size))
+
+
+def schedule_observables(
+    H: SpinHamiltonian,
+    meter_sites: Sequence[int],
+    cfg: SamplingConfig,
+    t_M: float,
+    n_coll: int,
+    seed: int | np.random.SeedSequence,
+    chunk_size: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """One random schedule with one density matrix (as the reference implementation, paper 1 Fig. 5).
+
+    Same schedule as ``schedule_states``. Returns the excess energy Tr[H_S rho] - E0 and the
+    trace distance to the ground state after each collision (arrays of length n_coll + 1).
+    Requires a unique ground state.
+    """
+    rhos = schedule_states(H, meter_sites, cfg, t_M, n_coll, seed, chunk_size)
     Hs = system_hamiltonian(H).toarray()
     E, V = np.linalg.eigh(Hs)
     if E[1] - E[0] < 1e-9:
@@ -524,6 +566,38 @@ def schedule_observables(
     energies = np.einsum("nij,ji->n", rhos, Hs).real - E[0]
     distances = np.array([trace_distance(r, rho_gs) for r in rhos])
     return energies, distances
+
+
+def level_populations(H: SpinHamiltonian, rhos: np.ndarray, degeneracy_tol: float) -> tuple[np.ndarray, np.ndarray]:
+    """Populations Tr[P_A rho] of the energy levels A of H_S for each density matrix in ``rhos``.
+
+    Degenerate eigenvalues within ``degeneracy_tol`` form one level (as in ``single_site_weights``).
+    Returns the level energies (ascending) and the populations, shape (n, n_levels).
+    """
+    E, V = np.linalg.eigh(system_hamiltonian(H).toarray())
+    level = np.concatenate([[0], np.cumsum(np.diff(E) > degeneracy_tol)])
+    energies = np.array([E[level == k].mean() for k in range(level[-1] + 1)])
+    diag = np.einsum("ia,nij,ja->na", V.conj(), rhos, V).real  # <a|rho|a> for each eigenvector a
+    pops = np.zeros((rhos.shape[0], energies.size))
+    for k in range(energies.size):
+        pops[:, k] = diag[:, level == k].sum(axis=1)
+    return energies, pops
+
+
+def sz_sector_populations(rhos: np.ndarray, N: int) -> tuple[np.ndarray, np.ndarray]:
+    """Populations of the sectors of S^z_tot = (1/2) sum_i sigma_z,i for system density matrices ``rhos``.
+
+    System basis in numpy kron order with up = 0, so S^z of basis state s is N/2 minus the number
+    of set bits of s. Returns the values of S^z (descending, N/2 ... -N/2) and the populations,
+    shape (n, N + 1).
+    """
+    d = 2**N
+    if rhos.shape[1:] != (d, d):
+        raise ValueError(f"expected density matrices of shape ({d}, {d}), got {rhos.shape[1:]}")
+    n_down = np.array([bin(s).count("1") for s in range(d)])
+    diag = np.einsum("nii->ni", rhos).real
+    pops = np.stack([diag[:, n_down == k].sum(axis=1) for k in range(N + 1)], axis=1)
+    return N / 2 - np.arange(N + 1), pops
 
 
 def pure_trajectory_energies(
