@@ -801,11 +801,6 @@ def qubit_isotropic_cooling_limit_broad_finite_t(
     return float(heating / resonance)
 
 
-def qubit_energy_estimate(gamma: float, t_M: float) -> float:
-    """Qualitative estimate E_S ~ sqrt((gamma/2)^2 + 1/t_M^2), paper 1 Eq. (10) (black curves of Fig. 2)."""
-    return float(np.sqrt((0.5 * gamma) ** 2 + 1.0 / t_M**2))
-
-
 def weak_coupling_transition_probability(gamma: float, t_M: float, p_at_bohr: float, matrix_element_sq: float) -> float:
     """P(a <- b) ~ (pi/2) gamma^2 t_M p(Omega_ba) |<a|A|b>|^2, paper 1 Eq. (31).
 

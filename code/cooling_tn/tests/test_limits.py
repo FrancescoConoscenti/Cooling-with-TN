@@ -165,7 +165,7 @@ def test_quasi_random_parameter_mapping():
     np.testing.assert_allclose(K[0, :, :, 0], np.tile([-0.1 * np.sqrt(0.75), 0.0, 0.05], (3, 1)), atol=1e-15)
     assert np.array_equal(K[1, 0], K[1, 2])
     cfg_hg = sampling.SamplingConfig(gamma=0.2, splitting="half_gaussian", coupling="isotropic_independent", sigma=2.0)
-    omega_hg, K_hg = sampling.reset_parameters_from_unit(np.full((1, 6), 0.5), cfg_hg, 2)
+    omega_hg, _K_hg = sampling.reset_parameters_from_unit(np.full((1, 6), 0.5), cfg_hg, 2)
     np.testing.assert_allclose(omega_hg, 2.0 * 0.6744897501960817, rtol=1e-12)  # median of |N(0, sigma)|
     pts = sampling.sobol_unit_samples(2, 12, seed=3)
     cfg_one = sampling.SamplingConfig(gamma=2.0, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=1.0)
@@ -340,8 +340,6 @@ def test_matches_reference_implementation():
     ref = np.loadtxt(REFERENCE_DATA)
     N, n_coll, n_sched, t_M = 3, 400, 10, 30.0
     H = models.heisenberg_chain(N, 1.0, 1.2, 0.7)
-    Hs = exact.system_hamiltonian(H).toarray()
-    E0 = reference.ed_lowest_energies(H, 1)[0]
     cfg = sampling.SamplingConfig(gamma=0.08, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=10.0)
     rng = np.random.default_rng(1)  # one stream for all schedules, as in the reference
     energies = [exact.schedule_excess_energies(H, range(N), cfg, t_M, n_coll, rng, chunk_size=100) for _ in range(n_sched)]
@@ -570,7 +568,7 @@ def test_dmrg_matches_ed(H):
     Lanczos ED path. Both are converged to machine precision at these sizes: rtol 1e-9.
     """
     E_ed = reference.ed_lowest_energies(H, 1)[0]
-    E_dmrg, psi, info = reference.dmrg_ground_state(H, chi_max=64, svd_min=1e-12, max_E_err=1e-12, max_sweeps=30)
+    E_dmrg, _psi, _info = reference.dmrg_ground_state(H, chi_max=64, svd_min=1e-12, max_E_err=1e-12, max_sweeps=30)
     np.testing.assert_allclose(E_dmrg, E_ed, rtol=1e-9)
     norm_dmrg = reference.dmrg_spectral_norm(H, chi_max=64, svd_min=1e-12, max_E_err=1e-12, max_sweeps=30)
     np.testing.assert_allclose(norm_dmrg, reference.ed_spectral_norm(H), rtol=1e-9)
@@ -611,7 +609,7 @@ def test_fidelity_bound():
         infidelity = 1.0 - np.trace(P0 @ rho).real
         excess = np.trace((Hs - E0 * np.eye(d)) @ rho).real
         assert infidelity <= excess / gap + 1e-12
-    E, V = np.linalg.eigh(Hs)
+    _E, V = np.linalg.eigh(Hs)
     p = 0.3
     rho = (1 - p) * np.outer(V[:, 0], V[:, 0].conj()) + p * np.outer(V[:, 1], V[:, 1].conj())
     np.testing.assert_allclose(1.0 - np.trace(P0 @ rho).real, np.trace((Hs - E0 * np.eye(d)) @ rho).real / gap, rtol=1e-10)
