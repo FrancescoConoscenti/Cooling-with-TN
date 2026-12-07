@@ -238,8 +238,7 @@ uncertainties or decisions, or open questions):
   `code/simulations/02b_methods.ipynb` (the three exact methods and their results: N = 3
   stationary states from the averaged-map fixed point; N = 4 schedules: strong coupling gives
   mixed states, weak coupling cools with the gap transition last; N = 6 XXZ chain and 2 x 3
-  lattice trajectories: staircases, at least three spin flips by S^z conservation, first steps
-  fixed by the selection rule and the window), `code/simulations/02_many_body.ipynb` (the same
+  lattice trajectories: staircases, at least three spin flips by S^z conservation), `code/simulations/02_many_body.ipynb` (the same
   questions with the reference procedure only: N = 3 relaxation and late-time energies, N = 4
   as in 02b, N = 4 XXZ cascade on the 2 x 2 plaquette with level and S^z-sector populations, computed
   in the notebook from a parameter cell (N <= 5); N = 3: E_S ~ 0.50/t_M and ~ 0.29 gamma; XXZ:
