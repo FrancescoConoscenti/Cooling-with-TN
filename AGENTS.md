@@ -135,7 +135,8 @@ Decisions already taken:
 - (h) MPS trajectories (`protocol.py`): the tenpy collision model equals the dense H_tot (check a);
   a TEBD trajectory with the same draws and measurement random numbers equals the dense one
   collision by collision (state overlap, marginal p_up, outcomes, energy; N = 1, 3, 4 with an edge
-  meter, 6); the average over outcomes of trajectories following one schedule equals the exact
+  meter, 6), and after each reset its bond dimension is at most that of a state of N qubits
+  (the zero Schmidt values left by the reset are dropped); the average over outcomes of trajectories following one schedule equals the exact
   channel evolution of that schedule; trajectories with independent draws average to the averaged
   map (N = 2, quasi-Monte Carlo map).
 - (i) slow, run with `pixi run test-slow` (about 35 min on one core): TEBD trajectories reproduce,

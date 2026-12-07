@@ -807,10 +807,13 @@ def test_tebd_trajectory_equals_dense(case):
         p_up_d = exact.meter_up_probabilities(evolved, N, meter_sites)
         psi_d, out_d = exact.measure_and_reset_meters(evolved, N, meter_sites, rng_d)
         protocol.evolve_collision(psi_t, H, cfg, omega_t, K_t)
-        p_up_t, out_t = protocol.measure_and_reset(psi_t, meter_sites, rng_t)
+        p_up_t, out_t = protocol.measure_and_reset(psi_t, meter_sites, rng_t, cfg.svd_min)
         np.testing.assert_allclose(p_up_t, p_up_d, rtol=0, atol=1e-5)
         np.testing.assert_array_equal(out_t, out_d)
         assert 1 - abs(np.vdot(psi_d, protocol.mps_to_vector(psi_t))) < 1e-7
+        # after the reset the meters are in a product state: the bond dimension is at most the Schmidt rank of a
+        # state of N qubits, min(2**l, 2**(N - l)) across the cut after l sites (the zero Schmidt values are dropped)
+        assert all(psi_t.chi[b] <= min(2 ** (b + 1), 2 ** (N - b - 1)) for b in range(N - 1))
     if case == "tfim_N4_edge":  # the full loop, with its own random stream, on the cheapest many-body case
         res = protocol.run_trajectory(cfg, np.random.default_rng(5), None, None, False)
         E_d = exact.pure_trajectory_energies(H, meter_sites, scfg, t_M, n_coll, 5)

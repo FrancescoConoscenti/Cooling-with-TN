@@ -200,13 +200,20 @@ def meter_up_probability(psi: MPS, j: int) -> float:
     return float(p.real)
 
 
-def measure_and_reset(psi: MPS, meter_sites: tuple[int, ...], rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+def measure_and_reset(
+    psi: MPS, meter_sites: tuple[int, ...], rng: np.random.Generator, svd_min: float
+) -> tuple[np.ndarray, np.ndarray]:
     """Born-rule measure-and-reset of every meter, in place, in the order of ``meter_sites``.
 
     Same rule and same random numbers as ``exact.measure_and_reset_meters``: meter j is measured with
     its probability conditioned on the outcomes of the meters reset before it. Returns the marginal
     probabilities p_up = <PmeterUp>_j of all meters before any reset (the meter excitation probability
     of the collision, as ``exact.meter_up_probabilities``) and the outcomes (1 = meter was up).
+
+    svd_min: after the reset, Schmidt values below svd_min are discarded (the threshold of TEBD).
+    The reset leaves the meters in a product state, so the Schmidt values that carried the
+    system-meter entanglement become zero; tenpy keeps them unless they are cut, and the bond
+    dimension would then overstate the Schmidt rank.
     """
     p_up = np.array([meter_up_probability(psi, j) for j in meter_sites])
     outcomes = np.zeros(len(meter_sites), dtype=int)
@@ -223,6 +230,8 @@ def measure_and_reset(psi: MPS, meter_sites: tuple[int, ...], rng: np.random.Gen
             psi.apply_local_op(j, op, unitary=True)
             B = psi.get_B(0, form="B")
             psi.set_B(0, B / npc.norm(B), form="B")
+    if psi.L > 1:
+        psi.canonical_form_finite(renormalize=True, cutoff=svd_min)  # drops the zero Schmidt values
     return p_up, outcomes
 
 
@@ -307,6 +316,6 @@ def run_trajectory(
         out["trunc_err"][c] = evolve_collision(psi, H, cfg, omega_M, K)
         out["entropy_before_reset"][c] = _entropies(psi)
         out["chi_before_reset"][c] = max(psi.chi) if N > 1 else 1
-        out["p_up"][c], out["outcomes"][c] = measure_and_reset(psi, cfg.meter_sites, rng)
+        out["p_up"][c], out["outcomes"][c] = measure_and_reset(psi, cfg.meter_sites, rng, cfg.svd_min)
         record_after_reset(c + 1)
     return out
