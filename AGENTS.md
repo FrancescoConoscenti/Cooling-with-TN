@@ -141,9 +141,9 @@ Decisions already taken:
 - `code/results/`: scripts for longer production runs (parameters from command line or config
   file, logging to console and to a log file in the run folder, outputs in `data/<run-name>/`
   with `params.json`, runnable on a cluster unchanged); final figures in `code/results/figures/`.
-  `many_body_trajectories.py` runs pure-state trajectories (dense, N <= 6) and
-  `many_body_schedules.py` one density matrix per random schedule (reference procedure, N <= 5,
-  with level and S^z-sector populations), in parallel from a YAML config in `code/results/configs/`.
+  `many_body_trajectories.py` runs pure-state trajectories (dense, N <= 6) in parallel from a
+  YAML config in `code/results/configs/`. The notebooks compute their own data (01b and 02b
+  recompute the N = 6 trajectories of `data/fig7*` from the same seeds); they do not read `data/`.
 - `data/`: one subfolder per run, parameters and log next to the outputs; never edited by hand.
 - `notes/`: LaTeX notes and explanations (created when the first note is written).
 - `OVERVIEW.md`: project overview with math and a Mermaid code map, readable on GitHub and in the VS Code Markdown preview.
@@ -155,9 +155,8 @@ Decisions already taken:
 
 - `pixi install`: create the environment from `pixi.lock`
 - `pixi run test`: run the tests
+- `pixi run lint`: ruff check (safe fixes) and ruff format on `code/` (the reference implementation is excluded)
 - `pixi run lab`: open the first-results notebooks
-- `pixi run schedules --config code/results/configs/<name>.yml --workers 4`: one density matrix
-  per random schedule (reference procedure, N <= 5), written to `data/<run_name>/` (refuses to overwrite).
 - `pixi run trajectories --config code/results/configs/<name>.yml --workers 4`: pure-state
   trajectories for one configuration, written to `data/<run_name>/` (refuses to overwrite).
 
