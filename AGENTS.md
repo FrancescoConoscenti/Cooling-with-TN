@@ -81,8 +81,9 @@ Decisions already taken:
   results of notebooks 01 (single-qubit relaxation, Section 6) and 02 (N = 4 chain at weak and
   strong coupling, Section 2) with MPS trajectories (`protocol.run_trajectory`), next to the exact
   results. Sizes beyond exact reach are not in the notebook (they belong in `code/results/`).
-- TEBD settings of the first MPS results: Suzuki-Trotter order 4, dt = 0.2/J (relative error of
-  the meter excitation per collision ~2e-4 at t_M = 30/J, N = 4, omega_M <= 10 J); chi_max >= 4**(N/2)
+- TEBD settings of the first MPS results: Suzuki-Trotter order 4, dt = 0.2/J (one collision at
+  t_M = 30/J, N = 4, omega_M <= 10 J: infidelity <= 1.4e-5; relative error of the meter excitation
+  1-2e-3 at weak coupling, where it is ~0.01, and 2e-4 at strong coupling); chi_max >= 4**(N/2)
   means no truncation for N <= 6. Trotter order and dt are checked against the dense evolution
   (notebook 03, Section 2.2) whenever omega_M,max, gamma or t_M change substantially.
 - Later, not now: next-nearest-neighbour models via swap gates or MPO-based TDVP; 2D via a
