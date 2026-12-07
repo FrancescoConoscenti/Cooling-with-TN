@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# pixi environments (pixi.lock is committed)
+.pixi/*
+!.pixi/config.toml
+
+# Jupyter (notebooks are committed with their outputs)
+.ipynb_checkpoints/
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+*.toc
+*.bbl
+*.blg
+
+# Run logs and parameters in data/ are tracked; large binary outputs are not
+# (regenerate them from params.json, see data/README.md)
+!data/**/*.log
+data/**/*.h5
+data/**/*.npz
