@@ -32,7 +32,7 @@ TeNPy) is pinned in `pixi.lock` for linux-64 and osx-arm64; add another platform
 
 ```bash
 pixi run test   # tests of known limits (code/cooling_tn/tests/test_limits.py), about 3 minutes
-pixi run test-slow   # also the slow statistical tests (i) of the MPS trajectories, about 35 minutes on one core
+pixi run test-slow   # also the slow statistical tests (i) of the MPS trajectories, about 45 minutes on one core
 pixi run lint   # ruff check --fix and ruff format on code/
 pixi run lab    # JupyterLab on the first-results notebooks in code/simulations/
 pixi run trajectories --config code/results/configs/<name>.yml --workers 4   # pure-state trajectories -> data/<run_name>/

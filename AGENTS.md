@@ -140,7 +140,7 @@ Decisions already taken:
   (the zero Schmidt values left by the reset are dropped); the average over outcomes of trajectories following one schedule equals the exact
   channel evolution of that schedule; trajectories with independent draws average to the averaged
   map (N = 2, quasi-Monte Carlo map).
-- (i) slow, run with `pixi run test-slow` (about 35 min on one core): TEBD trajectories reproduce,
+- (i) slow, run with `pixi run test-slow` (about 45 min on one core): TEBD trajectories reproduce,
   within statistical errors, the mean energy of the reference implementation's procedure (N = 3,
   first 10 collisions, against 2000 dense schedules) and the dense N = 4 weak-coupling cascade of
   notebook 02 (first 20 collisions) (no comparison with published figures).
@@ -172,7 +172,7 @@ Decisions already taken:
 
 - `pixi install`: create the environment from `pixi.lock`
 - `pixi run test`: run the tests (about 3 minutes; slow tests skipped)
-- `pixi run test-slow`: also run the slow statistical tests (i) (about 35 minutes on one core)
+- `pixi run test-slow`: also run the slow statistical tests (i) (about 45 minutes on one core)
 - `pixi run lint`: ruff check (safe fixes) and ruff format on `code/` (the reference implementation is excluded)
 - `pixi run lab`: open the first-results notebooks
 - `pixi run trajectories --config code/results/configs/<name>.yml --workers 4`: pure-state

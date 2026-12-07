@@ -195,7 +195,7 @@ flowchart TD
 
 ## How to run
 
-The environment is pinned with pixi (`pixi.lock`, platforms linux-64 and osx-arm64). From the project root, `pixi install` creates it, `pixi run test` runs the tests of known limits (about 3 minutes), `pixi run test-slow` adds the slow statistical tests of the MPS trajectories (about 35 minutes on one core), and `pixi run lab` opens JupyterLab on the notebooks in `code/simulations/`. `pixi run trajectories --config code/results/configs/<name>.yml --workers 4` runs the dense pure-state trajectories of one configuration and writes them to `data/<run_name>/` (it refuses to overwrite an existing run); the commands of every run are in the results log of `README.md`.
+The environment is pinned with pixi (`pixi.lock`, platforms linux-64 and osx-arm64). From the project root, `pixi install` creates it, `pixi run test` runs the tests of known limits (about 3 minutes), `pixi run test-slow` adds the slow statistical tests of the MPS trajectories (about 45 minutes on one core; both pass), and `pixi run lab` opens JupyterLab on the notebooks in `code/simulations/`. `pixi run trajectories --config code/results/configs/<name>.yml --workers 4` runs the dense pure-state trajectories of one configuration and writes them to `data/<run_name>/` (it refuses to overwrite an existing run); the commands of every run are in the results log of `README.md`.
 
 ## Results
 
