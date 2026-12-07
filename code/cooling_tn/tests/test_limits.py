@@ -518,6 +518,24 @@ def test_single_site_weights():
     assert np.sum(W > 1e-10) == 7  # the all-up level and six one-magnon levels
 
 
+def test_spectrum_all_up_and_qubit_quadrature():
+    """(a) exact.spectrum is the ascending spectrum of H_S (N = 3 Heisenberg chain: -4, -4, 0, 0, 2, 2, 2, 2);
+    the all-up system state has <H_S> = (N - 1) J_z; the qubit quadrature follows its node rule (4 omega nodes
+    per period 2 pi / t, at least 400; about 0.7 gamma t theta nodes, at least 16, capped) and its direction
+    weights sum to 1. Exact.
+    """
+    E = exact.spectrum(models.heisenberg_chain(3, 1.0, 1.0, 1.0))
+    np.testing.assert_allclose(E, [-4, -4, 0, 0, 2, 2, 2, 2], atol=1e-12)
+    H = models.heisenberg_chain(4, 1.0, 1.0, 1.4)
+    psi = exact.all_up_system_state(4)
+    np.testing.assert_allclose(psi @ (exact.system_hamiltonian(H) @ psi).real, 3 * 1.4, rtol=1e-12)
+    n_omega, dirs, w = exact.qubit_quadrature(0.1, 1000.0, 0.1, 3.0, 64, 1)
+    assert n_omega == int(np.ceil(4 * 2.9 * 1000.0 / (2 * np.pi)))
+    assert len(dirs) == 64 * 3
+    np.testing.assert_allclose(w.sum(), 1.0, rtol=1e-12)
+    assert exact.qubit_quadrature(0.01, 10.0, 0.1, 3.0, 128, 2)[0] == 800
+
+
 def test_trace_distance():
     """(g) Trace distance: 0 for equal states, 1 for orthogonal pure states, (1/2)|p - q| sum for diagonal states."""
     a, b = np.diag([1.0, 0.0]), np.diag([0.0, 1.0])

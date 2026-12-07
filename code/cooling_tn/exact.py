@@ -31,6 +31,7 @@ from scipy.sparse.linalg import expm_multiply
 from scipy.special import itj0y0
 
 from .models import SpinHamiltonian
+from .sampling import isotropic_quadrature
 from .sites import AXES, DOWN, INITIAL_LABEL, METER_UP_PROJECTOR, PAULI, RESET_FLIP, RESET_KEEP, STATE_LABELS
 
 # ----------------------------------------------------------------------------------------
@@ -55,6 +56,18 @@ def system_hamiltonian(H: SpinHamiltonian) -> sp.csr_matrix:
     for t in H.terms:
         out = out + t.coef * pauli_string(dict(t.ops), H.N)
     return out
+
+
+def spectrum(H: SpinHamiltonian) -> np.ndarray:
+    """All eigenvalues of H_S on the system register, ascending (dense diagonalization, small N)."""
+    return np.linalg.eigvalsh(system_hamiltonian(H).toarray())
+
+
+def all_up_system_state(N: int) -> np.ndarray:
+    """All system spins up as a vector on the system register (index 0 in kron order, up = 0)."""
+    psi = np.zeros(2**N)
+    psi[0] = 1.0
+    return psi
 
 
 def merged_system_hamiltonian(H: SpinHamiltonian) -> sp.csr_matrix:
@@ -632,6 +645,23 @@ def pure_trajectory_energies(
 # ----------------------------------------------------------------------------------------
 # Single qubit: exact and asymptotic results of paper 1 (H_S = (omega_S/2) sigma_z)
 # ----------------------------------------------------------------------------------------
+
+
+def qubit_quadrature(
+    gamma: float, t_max: float, omega_min: float, omega_max: float, theta_cap: int, refine: int
+) -> tuple[int, np.ndarray, np.ndarray]:
+    """Quadrature for the averaged qubit map up to interaction time ``t_max``.
+
+    Midpoint nodes in omega_M, 4 per oscillation period 2 pi / t_max (at least 400); Gauss-Legendre
+    nodes in cos(theta), about 0.7 gamma t_max (at least 16, a multiple of 8, at most ``theta_cap``),
+    because Rabi oscillations make the integrand oscillate in theta; 3 values of phi, which are exact
+    for the qubit (the phi dependence has Fourier modes |k| <= 2). ``refine`` multiplies both node
+    counts (convergence checks). Returns (n_omega, directions, direction_weights).
+    """
+    n_omega = refine * max(400, int(np.ceil(4 * (omega_max - omega_min) * t_max / (2 * np.pi))))
+    n_theta = refine * int(min(theta_cap, max(16, 8 * np.ceil(0.7 * gamma * t_max / 8))))
+    directions, weights = isotropic_quadrature(n_theta, 3)
+    return n_omega, directions, weights
 
 
 def qubit_averaged_maps(
