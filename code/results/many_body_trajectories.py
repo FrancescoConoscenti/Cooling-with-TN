@@ -45,6 +45,9 @@ def build_hamiltonian(spec: dict) -> models.SpinHamiltonian:
         Lx, Ly = spec["Lx"], spec["Ly"]
         bonds = models.square_lattice_bonds(Lx, Ly)
         return models.heisenberg_lattice(Lx * Ly, bonds, spec["Jx"], spec["Jy"], spec["Jz"], name=f"heisenberg_square_{Lx}x{Ly}")
+    if kind == "heisenberg_graph":
+        bonds = tuple(tuple(b) for b in spec["bonds"])
+        return models.heisenberg_lattice(spec["N"], bonds, spec["Jx"], spec["Jy"], spec["Jz"], name=spec["name"])
     raise ValueError(f"unknown model kind '{kind}'")
 
 

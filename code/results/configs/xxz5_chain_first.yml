@@ -1,0 +1,15 @@
+# One density matrix per random schedule (reference procedure), open XXZ chain, N = 5, J_a = (J, J, 1.4 J),
+# one meter per site, gamma = 0.03 J, t_M = 80/J, omega_M uniform on [0, 10 J] (the parameters of the
+# N = 6 XXZ runs), initial state all spins up.
+# First collision only, with many schedules: statistics of the first step out of the all-up state, which is
+# dominated by rare resonant draws of the splittings. Independent seed.
+run_name: xxz5_chain_first
+model: {kind: heisenberg_chain, N: 5, Jx: 1.0, Jy: 1.0, Jz: 1.4}
+meter_sites: [0, 1, 2, 3, 4]
+sampling: {gamma: 0.03, splitting: uniform, omega_min: 0.0, omega_max: 10.0, coupling: isotropic_shared}
+t_M: 80.0
+n_collisions: 1
+n_schedules: 192
+seed: 20261206
+chunk_size: 25
+degeneracy_tol: 1.0e-9

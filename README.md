@@ -34,6 +34,7 @@ TeNPy) is pinned in `pixi.lock` for linux-64 and osx-arm64; add another platform
 pixi run test   # tests of known limits (code/cooling_tn/tests/test_limits.py)
 pixi run lab    # JupyterLab on the first-results notebooks in code/simulations/
 pixi run trajectories --config code/results/configs/<name>.yml --workers 4   # pure-state trajectories -> data/<run_name>/
+pixi run schedules --config code/results/configs/<name>.yml --workers 4     # one density matrix per random schedule (reference procedure, N <= 5) -> data/<run_name>/
 ```
 
 Package `cooling_tn` (in `code/cooling_tn/`):
@@ -43,7 +44,7 @@ Package `cooling_tn` (in `code/cooling_tn/`):
 | `sites.py` | merged system+meter site (d = 4), local operators, reset Kraus operators |
 | `models.py` | system Hamiltonians as Pauli-term lists (chains, square lattices); tenpy models on qubit or merged sites |
 | `sampling.py` | meter splittings, coupling ensembles of papers 1 and 2 (one direction shared by all meters, as in the reference implementation, or one per meter), seeded generators, quasi-Monte Carlo (Sobol) parameter samples |
-| `exact.py` | dense simulator (collisions, resets, density matrix per schedule, pure-state trajectories, averaged map from samples and its fixed point, the averaged map of one qubit), single-site selection rule, exact single-qubit results |
+| `exact.py` | dense simulator (collisions, resets, density matrix per schedule with the populations of levels and S^z sectors, pure-state trajectories, averaged map from samples and its fixed point, the averaged map of one qubit), single-site selection rule, exact single-qubit results |
 | `rates.py` | rate (cascade) model: probabilities per collision of the transitions between the energy levels of H_S, their Markov chain, stationary state |
 | `reference.py` | E0, spectral gap and spectral norm from ED and DMRG |
 | `protocol.py` | MPS trajectory protocol: configuration (TEBD loop not written yet) |
@@ -63,5 +64,10 @@ For each result: the exact command and the data folder it came from.
 | XXZ chain N = 6 (lambda = 1.4, parameters of paper 1, Fig. 7b), gamma = 0.03 J, 8 pure-state trajectories over 2e4/J | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain.yml --workers 4` | data/fig7b_xxz_chain/ |
 | The same chain at early times: 48 trajectories up to t = 5120/J (independent seed), for the statistics of the first cascade steps | `pixi run trajectories --config code/results/configs/fig7b_xxz_chain_early.yml --workers 4` | data/fig7b_xxz_chain_early/ |
 | XXZ model on the 2 x 3 square lattice, same parameters, 8 trajectories | `pixi run trajectories --config code/results/configs/fig7_xxz_square_2x3.yml --workers 4` | data/fig7_xxz_square_2x3/ |
-| Many-body cooling: N = 3 stationary states, N = 4 schedules, N = 6 trajectories from the three runs above, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_many_body.ipynb` | N = 3, 4: none (seeded, stored in the notebook outputs); N = 6: the three data folders above |
-| Rate (cascade) model: motivation, construction, and test against the exact results of notebooks 01 and 02, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/03_rate_model.ipynb` | N <= 4: none (seeded, stored in the notebook outputs); N = 6: the three data folders above |
+| XXZ chain N = 5 (lambda = 1.4), gamma = 0.03 J, t_M = 80/J, one density matrix per schedule (reference procedure), 8 schedules over 2e4/J (optional production runs; no notebook reads them) | `pixi run schedules --config code/results/configs/xxz5_chain_schedules.yml --workers 4` | data/xxz5_chain_schedules/ (not yet run) |
+| The same chain, first collision of 192 schedules (statistics of the first step) | `pixi run schedules --config code/results/configs/xxz5_chain_first.yml --workers 4` | data/xxz5_chain_first/ (not yet run) |
+| XXZ model on the five-site cluster (2 x 3 lattice without one corner), same parameters, 8 schedules | `pixi run schedules --config code/results/configs/xxz5_cluster_schedules.yml --workers 4` | data/xxz5_cluster_schedules/ (not yet run) |
+| The same cluster, first collision of 192 schedules | `pixi run schedules --config code/results/configs/xxz5_cluster_first.yml --workers 4` | data/xxz5_cluster_first/ (not yet run) |
+| Many-body cooling with the reference procedure only (one density matrix per random schedule): N = 3 relaxation and late-time energies, N = 4 schedules at weak and strong coupling, N = 4 XXZ cascade on the 2 x 2 plaquette (Section 3; size, geometry and protocol set in its parameter cell), with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_many_body.ipynb` | none: every section computes its own data (seeded, stored in the notebook outputs). executed 2026-12-04 in VS Code (Section 3 with 500 collisions); Section 3 re-executed 2026-12-07 with the plaquette only (same seeds, same plaquette results) |
+| The three exact methods (averaged-map fixed point N = 3, density matrix per schedule N = 4, pure-state trajectories N = 6) and their results, formerly in notebook 02 | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02b_methods.ipynb` | N = 3, 4: none (seeded, stored in the notebook outputs); N = 6: the three fig7 data folders above. Outputs carried over from the earlier execution of notebook 02 (same code) |
+| Rate (cascade) model: motivation, construction, and test against the exact results of notebooks 01, 02 and 02b, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01b_rate_model.ipynb` | N <= 4: none (seeded, stored in the notebook outputs); N = 6: the three data folders above |

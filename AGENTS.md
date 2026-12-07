@@ -64,7 +64,12 @@ Decisions already taken:
 - Notebooks report results computed with `cooling_tn` only. The reference implementation
   defines the protocol and its agreement with `cooling_tn` is checked in the tests (check (d));
   its own results are not reported in notebooks.
-- Notebooks 01 (single qubit) and 02 (many body) explain results with exact quantities only:
+- Notebook 02 (many body) uses only the procedure of the reference implementation: one system
+  density matrix per random schedule, unconditional reset of the meters, mean over schedules
+  (`exact.schedule_states`, computed with `cooling_tn`); N = 3, 4 and 5 (N = 6 costs ~90 s per
+  collision). Notebook 02b presents the three exact methods (fixed point of the averaged map,
+  density matrix per schedule, pure-state trajectories) and their results (N = 3, 4, 6).
+- Notebooks 01 (single qubit), 02 and 02b (many body) explain results with exact quantities only:
   the averaged map, the spectrum, selection rules and conservation laws. The rate (cascade) model
   `rates.py` (populations of the energy levels of H_S as a Markov chain per collision, with
   resonant cooling saturating as gamma J(gamma t_M) and counter-rotating heating at second order;
@@ -103,7 +108,9 @@ Decisions already taken:
 - (d) reset: Kraus completeness; channel = Tr_M[rho] (x) |down><down|; measure-and-reset
   samples average to the channel (both meter layouts); trajectory average of a full
   collision equals the Kraus channel; the dense channel evolution reproduces the reference
-  implementation (N = 3 XYZ chain, seed 1, data in `tests/data/`) to 1e-9.
+  implementation (N = 3 XYZ chain, seed 1, data in `tests/data/`) to 1e-9, through
+  `exact.schedule_states`; populations of the energy levels and of the S^z sectors sum to one
+  and give back the energy and S^z.
 - (e) single qubit: XX probabilities equal Eqs. (C37)-(C39) of paper 1; averaged-map fixed
   point equals H/(C+H); the averaged qubit map with 3 equally spaced phi does not couple
   populations and coherences, and its fixed point is H/(C+H); Eq. (20) within 3% for broad omega_M; isotropic directions, broad omega_M: fixed point equals
@@ -119,7 +126,7 @@ Decisions already taken:
   N <= 6; trajectory average equals the averaged map for N <= 4.
 - (i) TODO (needs TEBD engine): TEBD trajectories reproduce, within statistical errors, the mean
   energy of the reference implementation's N = 3 run and the dense N = 4 weak-coupling cascade of
-  notebooks 02 and 03 (no comparison with published figures).
+  notebooks 02, 02b and 03 (no comparison with published figures).
 - (j) rate model: Eq. (31) limit for gamma t_M << 1; single-qubit stationary energy equals the
   exact averaged-map fixed point within 3% (t_M- and gamma-limited regimes); rates independent of
   the basis inside degenerate levels; probability conserved.
@@ -134,8 +141,9 @@ Decisions already taken:
 - `code/results/`: scripts for longer production runs (parameters from command line or config
   file, logging to console and to a log file in the run folder, outputs in `data/<run-name>/`
   with `params.json`, runnable on a cluster unchanged); final figures in `code/results/figures/`.
-  `many_body_trajectories.py` runs pure-state trajectories (dense, N <= 6) in parallel from a
-  YAML config in `code/results/configs/`.
+  `many_body_trajectories.py` runs pure-state trajectories (dense, N <= 6) and
+  `many_body_schedules.py` one density matrix per random schedule (reference procedure, N <= 5,
+  with level and S^z-sector populations), in parallel from a YAML config in `code/results/configs/`.
 - `data/`: one subfolder per run, parameters and log next to the outputs; never edited by hand.
 - `notes/`: LaTeX notes and explanations (created when the first note is written).
 - `OVERVIEW.md`: project overview with math and a Mermaid code map, readable on GitHub and in the VS Code Markdown preview.
@@ -148,6 +156,8 @@ Decisions already taken:
 - `pixi install`: create the environment from `pixi.lock`
 - `pixi run test`: run the tests
 - `pixi run lab`: open the first-results notebooks
+- `pixi run schedules --config code/results/configs/<name>.yml --workers 4`: one density matrix
+  per random schedule (reference procedure, N <= 5), written to `data/<run_name>/` (refuses to overwrite).
 - `pixi run trajectories --config code/results/configs/<name>.yml --workers 4`: pure-state
   trajectories for one configuration, written to `data/<run_name>/` (refuses to overwrite).
 
@@ -218,17 +228,24 @@ uncertainties or decisions, or open questions):
 
 - Implemented and tested: merged d = 4 site, Hamiltonians (TFIM, Heisenberg family) with a
   dense and a tenpy backend, sampling of the protocol parameters, dense simulator (collision,
-  measure-and-reset, exact channel, averaged map, fixed point), exact single-qubit results of
+  measure-and-reset, exact channel, density matrix per schedule with level and S^z-sector
+  populations, averaged map, fixed point), exact single-qubit results of
   paper 1, reference quantities from ED and DMRG.
 - Implemented and tested: the rate (cascade) model `rates.py`, check (j).
 - First results (dense, N <= 6): `code/simulations/01_single_qubit.ipynb` (the exact averaged map
   and its structure; one collision; cooling C and heating H per collision; stationary state,
   t_M-limited E ~ 0.21/t_M and gamma-limited E ~ 0.18 gamma; relaxation along random schedules),
-  `code/simulations/02_many_body.ipynb` (N = 3 stationary states; N = 4: strong coupling gives
+  `code/simulations/02b_methods.ipynb` (the three exact methods and their results: N = 3
+  stationary states from the averaged-map fixed point; N = 4 schedules: strong coupling gives
   mixed states, weak coupling cools with the gap transition last; N = 6 XXZ chain and 2 x 3
-  lattice: staircase trajectories, at least three spin flips by S^z conservation, first steps
-  fixed by the selection rule and the window), and `code/simulations/03_rate_model.ipynb` (the
-  rate model: construction, and test against the exact results of notebooks 01 and 02).
+  lattice trajectories: staircases, at least three spin flips by S^z conservation, first steps
+  fixed by the selection rule and the window), `code/simulations/02_many_body.ipynb` (the same
+  questions with the reference procedure only: N = 3 relaxation and late-time energies, N = 4
+  as in 02b, N = 4 XXZ cascade on the 2 x 2 plaquette with level and S^z-sector populations, computed
+  in the notebook from a parameter cell (N <= 5); N = 3: E_S ~ 0.50/t_M and ~ 0.29 gamma; XXZ:
+  sectors |S^z| = 2, 1, 0 fill one at a time; first step as in Eq. 31 with a flat window), and
+  `code/simulations/01b_rate_model.ipynb` (the rate model: construction, and test against the
+  exact results of notebooks 01, 02 and 02b).
 - Decided: published gamma values are not used as benchmarks (they may use another convention;
   earlier comparisons with published figures are on branch claude/zealous-meitner-jdf8mg); the
   reference implementation defines the protocol and is checked in the tests.
