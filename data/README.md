@@ -10,10 +10,8 @@ Files in this folder are never edited by hand. To regenerate the large outputs o
 rerun the command recorded for it in the "Results log" of `README.md`; the parameters are
 in its `params.json`, and the seeds make the stochastic trajectories reproducible.
 
-Runs (commands in the results log of `README.md`):
-
-- `fig7b_xxz_chain/`: XXZ chain N = 6 (parameters of paper 1, Fig. 7b), gamma = 0.03 J, 8 trajectories.
-- `fig7b_xxz_chain_early/`: the chain of `fig7b_xxz_chain/` at early times, 48 trajectories up to t = 5120/J.
-- `fig7_xxz_square_2x3/`: XXZ model on the 2 x 3 square lattice, 8 trajectories.
+No runs are stored at present: the notebooks compute their own data. The N = 6 trajectory runs
+`fig7*` were deleted in the clean-up of December 2026; the notebooks 01b and 02b reproduce them exactly
+from the seeds in `code/results/configs/fig7*.yml`.
 
 All outputs here are small text files and are tracked.

@@ -43,4 +43,8 @@ line-length = 130
 extend-exclude = ["code/reference"]  # the reference implementation is read-only
 
 [tool.ruff.lint]
-extend-select = ["I"]  # sorted imports
+# errors only (pyflakes: undefined names, unused imports and variables; syntax-level pycodestyle) and import order;
+# no style rules whose fixes could change numerics (e.g. removing int() around np.ceil)
+select = ["E4", "E7", "E9", "F", "I"]
+# E402: thread variables (OMP_NUM_THREADS) are set before numpy is imported, on purpose; E741: short names like l are fine
+ignore = ["E402", "E741"]

@@ -157,7 +157,7 @@ flowchart TD
     refimpl["code/reference/: reference implementation (Mathematica port)"]
     script["results/many_body_trajectories.py: N = 6 trajectories"]
     configs["results/configs/*.yml"]
-    data[("data/fig7*: energies.csv, params.json, log (not read by the notebooks)")]
+    data[("data/<run_name>: energies.csv, params.json, log")]
 
     tenpy --> pkg
     pkg -->|"exact, models, sampling"| nb01
@@ -225,11 +225,11 @@ pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocess
 pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_many_body.ipynb
 ```
 
-Notebooks 01b and 02b compute the $N = 6$ trajectories themselves (about 45 minutes each with 4 workers), with the seeds of the runs in `data/fig7*`, which they reproduce exactly; the results script `many_body_trajectories.py` and those runs are kept as the production version of the same computation.
+Notebooks 01b and 02b compute the $N = 6$ trajectories themselves (about 45 minutes each with 4 workers), with the seeds of the configurations `code/results/configs/fig7*.yml`; the results script `many_body_trajectories.py` is kept as the production version of the same computation (its earlier outputs in `data/fig7*` were deleted in the clean-up and are reproduced exactly by the notebooks).
 
 ### Many-body cooling: three exact methods (notebook 02b)
 
-[`02b_methods.ipynb`](code/simulations/02b_methods.ipynb) presents the three exact methods and follows three systems with them: the isotropic Heisenberg chain with $N = 3$ (stationary states), the anisotropic chain $J_a = (J, 1.2J, 0.7J)$ with $N = 4$ (schedules), and the XXZ model $J_a = (J, J, 1.4J)$ with $N = 6$ on a chain and on a $2\times3$ square lattice (pure-state trajectories). It runs in about 5 minutes with 4 worker processes. It reads the $N = 6$ trajectories from `data/fig7b_xxz_chain/`, `data/fig7b_xxz_chain_early/` and `data/fig7_xxz_square_2x3/`; each was made by `pixi run trajectories --config code/results/configs/<run_name>.yml --workers 4` in 15–25 minutes, with the commands in `README.md`.
+[`02b_methods.ipynb`](code/simulations/02b_methods.ipynb) presents the three exact methods and follows three systems with them: the isotropic Heisenberg chain with $N = 3$ (stationary states), the anisotropic chain $J_a = (J, 1.2J, 0.7J)$ with $N = 4$ (schedules), and the XXZ model $J_a = (J, J, 1.4J)$ with $N = 6$ on a chain and on a $2\times3$ square lattice (pure-state trajectories). It runs in about 5 minutes with 4 worker processes. It computes the $N = 6$ trajectories itself (about 45 minutes with 4 workers), with the seeds of `code/results/configs/fig7*.yml`; the same runs can be made with `pixi run trajectories --config code/results/configs/<run_name>.yml --workers 4`, with the commands in `README.md`.
 
 ```bash
 pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02b_methods.ipynb

@@ -143,7 +143,7 @@ Decisions already taken:
   with `params.json`, runnable on a cluster unchanged); final figures in `code/results/figures/`.
   `many_body_trajectories.py` runs pure-state trajectories (dense, N <= 6) in parallel from a
   YAML config in `code/results/configs/`. The notebooks compute their own data (01b and 02b
-  recompute the N = 6 trajectories of `data/fig7*` from the same seeds); they do not read `data/`.
+  compute the N = 6 trajectories with the seeds of `code/results/configs/fig7*.yml`); they do not read `data/`.
 - `data/`: one subfolder per run, parameters and log next to the outputs; never edited by hand.
 - `notes/`: LaTeX notes and explanations (created when the first note is written).
 - `OVERVIEW.md`: project overview with math and a Mermaid code map, readable on GitHub and in the VS Code Markdown preview.
