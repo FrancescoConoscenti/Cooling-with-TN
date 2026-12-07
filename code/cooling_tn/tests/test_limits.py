@@ -14,9 +14,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from tenpy.algorithms.exact_diag import ExactDiag
-
 from cooling_tn import exact, models, protocol, rates, reference, sampling, sites
+from tenpy.algorithms.exact_diag import ExactDiag
 
 
 def random_state(rng, dim):
@@ -404,7 +403,9 @@ def test_qubit_averaged_map_fixed_point():
     weights = np.full(omega_M.size, 1.0 / omega_M.size)
     K = sampling.isotropic_coupling_matrices(np.tile([1.0, 0.0, 0.0], (omega_M.size, 1)), gamma)
     Hm = exact.merged_system_hamiltonian(models.single_qubit(1.0))
-    S = exact.averaged_system_channels(exact.collision_hamiltonians_dense(Hm, 1, [0], omega_M[:, None], K[:, None]), weights, [t_M], 1)[0]
+    S = exact.averaged_system_channels(
+        exact.collision_hamiltonians_dense(Hm, 1, [0], omega_M[:, None], K[:, None]), weights, [t_M], 1
+    )[0]
     rho = exact.channel_fixed_point(S, tol=1e-10)
     C = weights @ exact.qubit_xx_cooling_probability(omega_M, 1.0, gamma, t_M)
     H = weights @ exact.qubit_xx_heating_probability(omega_M, 1.0, gamma, t_M)
@@ -621,7 +622,9 @@ def test_fidelity_bound():
 
 
 def _uniform_isotropic(gamma, omega_min, omega_max):
-    return sampling.SamplingConfig(gamma=gamma, splitting="uniform", coupling="isotropic_shared", omega_min=omega_min, omega_max=omega_max)
+    return sampling.SamplingConfig(
+        gamma=gamma, splitting="uniform", coupling="isotropic_shared", omega_min=omega_min, omega_max=omega_max
+    )
 
 
 def test_rate_model_weak_coupling_limit():

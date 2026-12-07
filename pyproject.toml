@@ -21,6 +21,7 @@ platforms = ['linux-64', "osx-arm64"]
 cooling-with-tn = { path = ".", editable = true }
 
 [tool.pixi.tasks]
+lint = "ruff check --fix code && ruff format code"
 test = "pytest code/cooling_tn/tests"
 lab = "jupyter lab code/simulations"
 trajectories = "python code/results/many_body_trajectories.py"
@@ -35,3 +36,11 @@ pytest = ">=9.2.0,<10"
 jupyterlab = ">=4.6.6,<5"
 ipykernel = ">=7.4.0,<8"
 physics-tenpy = ">=1.1.1,<2"
+ruff = ">=0.17.6,<0.18"
+
+[tool.ruff]
+line-length = 130
+extend-exclude = ["code/reference"]  # the reference implementation is read-only
+
+[tool.ruff.lint]
+extend-select = ["I"]  # sorted imports

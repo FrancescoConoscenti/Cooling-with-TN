@@ -28,11 +28,10 @@ import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
+import cooling_tn
 import numpy as np
 import scipy
 import yaml
-
-import cooling_tn
 from cooling_tn import exact, models, sampling
 
 
@@ -92,27 +91,46 @@ def main() -> None:
     params = {
         "config": cfg,
         "derived": derived,
-        "versions": {"cooling_tn": cooling_tn.__version__, "numpy": np.__version__, "scipy": scipy.__version__,
-                     "python": platform.python_version()},
+        "versions": {
+            "cooling_tn": cooling_tn.__version__,
+            "numpy": np.__version__,
+            "scipy": scipy.__version__,
+            "python": platform.python_version(),
+        },
         "git_commit": git_commit(),
         "command": " ".join(sys.argv),
     }
     (run_dir / "params.json").write_text(json.dumps(params, indent=2))
-    log.info("run %s: %s, %d meters, %d trajectories x %d collisions, t_M = %g, %d workers",
-             cfg["run_name"], H.name, len(meter_sites), n_traj, n_coll, t_M, args.workers)
+    log.info(
+        "run %s: %s, %d meters, %d trajectories x %d collisions, t_M = %g, %d workers",
+        cfg["run_name"],
+        H.name,
+        len(meter_sites),
+        n_traj,
+        n_coll,
+        t_M,
+        args.workers,
+    )
     log.info("E0 = %.10f, gap = %.6f, ||H_S|| = %.6f", derived["E0"], derived["gap"], derived["spectral_norm"])
 
     seeds = np.random.SeedSequence(cfg["seed"]).spawn(n_traj)
     energies = np.full((n_traj, n_coll + 1), np.nan)
     t0 = time.time()
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futures = {pool.submit(exact.pure_trajectory_energies, H, meter_sites, scfg, t_M, n_coll, s): k
-                   for k, s in enumerate(seeds)}
+        futures = {
+            pool.submit(exact.pure_trajectory_energies, H, meter_sites, scfg, t_M, n_coll, s): k for k, s in enumerate(seeds)
+        }
         for done, fut in enumerate(as_completed(futures), start=1):
             k = futures[fut]
             energies[k] = fut.result()
-            log.info("trajectory %d done (%d/%d), final excess energy %.5f, elapsed %.0f s",
-                     k, done, n_traj, energies[k, -1], time.time() - t0)
+            log.info(
+                "trajectory %d done (%d/%d), final excess energy %.5f, elapsed %.0f s",
+                k,
+                done,
+                n_traj,
+                energies[k, -1],
+                time.time() - t0,
+            )
     assert not np.isnan(energies).any()
 
     t = t_M * np.arange(n_coll + 1)

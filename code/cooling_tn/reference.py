@@ -113,9 +113,7 @@ def dmrg_ground_state(
     return float(info["E"]), psi, info
 
 
-def dmrg_lowest_two(
-    H: SpinHamiltonian, chi_max: int, svd_min: float, max_E_err: float, max_sweeps: int
-) -> tuple[float, float]:
+def dmrg_lowest_two(H: SpinHamiltonian, chi_max: int, svd_min: float, max_E_err: float, max_sweeps: int) -> tuple[float, float]:
     """(E0, E1): ground state and lowest state orthogonal to it.
 
     E1 - E0 is the gap Delta_sp only if the ground state is unique; for a (quasi-)degenerate

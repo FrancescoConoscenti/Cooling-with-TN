@@ -63,9 +63,7 @@ class SpinHamiltonian:
 
     def scaled(self, factor: float) -> SpinHamiltonian:
         """Return factor * H (e.g. -H to find the top of the spectrum with DMRG)."""
-        return SpinHamiltonian(
-            f"{factor}*{self.name}", self.N, tuple(PauliTerm(factor * t.coef, t.ops) for t in self.terms)
-        )
+        return SpinHamiltonian(f"{factor}*{self.name}", self.N, tuple(PauliTerm(factor * t.coef, t.ops) for t in self.terms))
 
     def is_nearest_neighbour(self) -> bool:
         return all(len(t.ops) == 1 or abs(t.ops[0][0] - t.ops[1][0]) == 1 for t in self.terms)
@@ -146,7 +144,7 @@ class _PauliTermChainModel(CouplingMPOModel, NearestNeighborModel):
             raise NotImplementedError("tenpy backend supports nearest-neighbour terms only")
         for t in H.terms:
             if len(t.ops) == 1:
-                (i, p), = t.ops
+                ((i, p),) = t.ops
                 self.add_onsite_term(t.coef, i, SYSTEM_OP_NAMES[p])
             else:
                 (i, p), (j, q) = sorted(t.ops)

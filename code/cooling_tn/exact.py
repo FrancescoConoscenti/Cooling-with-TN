@@ -480,7 +480,9 @@ def stationary_excess_energies(
     return np.array([np.trace(channel_fixed_point(S_t, tol=1e-9) @ Hs).real - E0 for S_t in S])
 
 
-def single_site_weights(H: SpinHamiltonian, psi: np.ndarray, sites: Sequence[int], degeneracy_tol: float) -> tuple[np.ndarray, np.ndarray]:
+def single_site_weights(
+    H: SpinHamiltonian, psi: np.ndarray, sites: Sequence[int], degeneracy_tol: float
+) -> tuple[np.ndarray, np.ndarray]:
     """Energy levels of H_S reached from the system state psi by one single-site Pauli operator.
 
     Returns the level energies (ascending; degenerate eigenvalues within ``degeneracy_tol`` form one
