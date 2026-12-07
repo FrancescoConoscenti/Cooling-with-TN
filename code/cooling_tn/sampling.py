@@ -146,6 +146,18 @@ def draw_reset(rng: np.random.Generator, cfg: SamplingConfig, n_meters: int) -> 
     return omega, K
 
 
+def draw_schedule(rng: np.random.Generator, cfg: SamplingConfig, n_meters: int, n_coll: int) -> tuple[np.ndarray, np.ndarray]:
+    """Parameters of ``n_coll`` consecutive resets, drawn with ``draw_reset`` in order from ``rng``.
+
+    Returns omega_M, shape (n_coll, n_meters), and K, shape (n_coll, n_meters, 3, 3). This is the
+    random schedule of ``exact.schedule_states``; ``protocol.run_trajectory`` can follow it.
+    """
+    draws = [draw_reset(rng, cfg, n_meters) for _ in range(n_coll)]
+    return np.array([o for o, _ in draws]).reshape(n_coll, n_meters), np.array([k for _, k in draws]).reshape(
+        n_coll, n_meters, 3, 3
+    )
+
+
 def trajectory_rngs(seed: int, n_traj: int) -> list[np.random.Generator]:
     """Independent, reproducible generators for ``n_traj`` trajectories from one seed."""
     return [np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(n_traj)]

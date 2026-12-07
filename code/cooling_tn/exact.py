@@ -524,13 +524,10 @@ def schedule_states(
     the unconditional channel (no measurement outcome is sampled). Returns shape
     (n_coll + 1, 2**N, 2**N); entry 0 is the initial state.
     """
-    from .sampling import draw_reset
+    from .sampling import draw_schedule
 
     rng = np.random.default_rng(seed)
-    k = len(meter_sites)
-    draws = [draw_reset(rng, cfg, k) for _ in range(n_coll)]
-    omega = np.array([o for o, _ in draws])
-    K = np.array([kk for _, kk in draws])
+    omega, K = draw_schedule(rng, cfg, len(meter_sites), n_coll)
     d = 2**H.N
     rho0 = np.zeros((d, d), dtype=complex)
     rho0[0, 0] = 1.0  # all system spins up

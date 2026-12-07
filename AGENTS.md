@@ -74,7 +74,17 @@ Decisions already taken:
   `rates.py` (populations of the energy levels of H_S as a Markov chain per collision, with
   resonant cooling saturating as gamma J(gamma t_M) and counter-rotating heating at second order;
   approximations made in this project, not in the papers; valid for weak coupling and resolved
-  transitions) is motivated, constructed and tested against the exact results in notebook 03.
+  transitions) is motivated, constructed and tested against the exact results in notebook 01b.
+- Notebook 03 (tensor networks) explains how the mixed state of the protocol can be represented
+  with tensor networks (MPO, purification, pure-state trajectories; explanation only, trajectories
+  are the method used) and how a collision is evolved with TEBD on merged sites, and reproduces
+  results of notebooks 01 (single-qubit relaxation, Section 6) and 02 (N = 4 chain at weak and
+  strong coupling, Section 2) with MPS trajectories (`protocol.run_trajectory`), next to the exact
+  results. Sizes beyond exact reach are not in the notebook (they belong in `code/results/`).
+- TEBD settings of the first MPS results: Suzuki-Trotter order 4, dt = 0.2/J (relative error of
+  the meter excitation per collision ~2e-4 at t_M = 30/J, N = 4, omega_M <= 10 J); chi_max >= 4**(N/2)
+  means no truncation for N <= 6. Trotter order and dt are checked against the dense evolution
+  (notebook 03, Section 2.2) whenever omega_M,max, gamma or t_M change substantially.
 - Later, not now: next-nearest-neighbour models via swap gates or MPO-based TDVP; 2D via a
   snake-ordered MPS with TDVP; PEPS only if needed.
 
@@ -122,11 +132,16 @@ Decisions already taken:
 - (g) fidelity bound 1 - Tr(P0 rho) <= E_S(rho)/Delta_sp, tight on the two lowest levels;
   trace distance; single-site selection rule (levels reached from the all-up state of the XXZ
   chain by one Pauli operator: the six one-magnon levels).
-- (h) TODO (needs TEBD engine): TEBD trajectory with fixed draws equals the dense one for
-  N <= 6; trajectory average equals the averaged map for N <= 4.
-- (i) TODO (needs TEBD engine): TEBD trajectories reproduce, within statistical errors, the mean
-  energy of the reference implementation's N = 3 run and the dense N = 4 weak-coupling cascade of
-  notebooks 02, 02b and 03 (no comparison with published figures).
+- (h) MPS trajectories (`protocol.py`): the tenpy collision model equals the dense H_tot (check a);
+  a TEBD trajectory with the same draws and measurement random numbers equals the dense one
+  collision by collision (state overlap, marginal p_up, outcomes, energy; N = 1, 3, 4 with an edge
+  meter, 6); the average over outcomes of trajectories following one schedule equals the exact
+  channel evolution of that schedule; trajectories with independent draws average to the averaged
+  map (N = 2, quasi-Monte Carlo map).
+- (i) slow, run with `pixi run test-slow` (about 35 min on one core): TEBD trajectories reproduce,
+  within statistical errors, the mean energy of the reference implementation's procedure (N = 3,
+  first 10 collisions, against 2000 dense schedules) and the dense N = 4 weak-coupling cascade of
+  notebook 02 (first 20 collisions) (no comparison with published figures).
 - (j) rate model: Eq. (31) limit for gamma t_M << 1; single-qubit stationary energy equals the
   exact averaged-map fixed point within 3% (t_M- and gamma-limited regimes); rates independent of
   the basis inside degenerate levels; probability conserved.
@@ -154,7 +169,8 @@ Decisions already taken:
 ## How to run
 
 - `pixi install`: create the environment from `pixi.lock`
-- `pixi run test`: run the tests
+- `pixi run test`: run the tests (about 3 minutes; slow tests skipped)
+- `pixi run test-slow`: also run the slow statistical tests (i) (about 35 minutes on one core)
 - `pixi run lint`: ruff check (safe fixes) and ruff format on `code/` (the reference implementation is excluded)
 - `pixi run lab`: open the first-results notebooks
 - `pixi run trajectories --config code/results/configs/<name>.yml --workers 4`: pure-state
@@ -231,6 +247,10 @@ uncertainties or decisions, or open questions):
   populations, averaged map, fixed point), exact single-qubit results of
   paper 1, reference quantities from ED and DMRG.
 - Implemented and tested: the rate (cascade) model `rates.py`, check (j).
+- Implemented and tested: the TEBD trajectory loop `protocol.run_trajectory` (collision model on
+  merged sites, TEBD per collision, Born-rule measure-and-reset, optional given schedule, ground
+  state of H_S embedded on merged sites, diagnostics: entanglement, bond dimension, truncation
+  error, meter excitation), checks (h) and (i).
 - First results (dense, N <= 6): `code/simulations/01_single_qubit.ipynb` (the exact averaged map
   and its structure; one collision; cooling C and heating H per collision; stationary state,
   t_M-limited E ~ 0.21/t_M and gamma-limited E ~ 0.18 gamma; relaxation along random schedules),
@@ -244,12 +264,17 @@ uncertainties or decisions, or open questions):
   sectors |S^z| = 2, 1, 0 fill one at a time; first step as in Eq. 31 with a flat window), and
   `code/simulations/01b_rate_model.ipynb` (the rate model: construction, and test against the
   exact results of notebooks 01, 02 and 02b).
+- First MPS results (N <= 4): `code/simulations/03_tensor_networks.ipynb` (mixed states and their
+  TN representations; TEBD on merged sites and its accuracy; MPS trajectories reproduce the
+  single-qubit relaxation of notebook 01 and the N = 4 weak- and strong-coupling dynamics of
+  notebook 02).
 - Decided: published gamma values are not used as benchmarks (they may use another convention;
   earlier comparisons with published figures are on branch claude/zealous-meitner-jdf8mg); the
   reference implementation defines the protocol and is checked in the tests.
-- Not yet written: the TEBD trajectory loop (`protocol.run_trajectory`, stub),
-  next-nearest-neighbour models, 2D models beyond the dense square-lattice Heisenberg model.
-  Tests (h) and (i) are skipped until then.
+- Not yet written: production scripts for MPS trajectories at large N (size dependence of
+  t_eps), next-nearest-neighbour models, 2D models beyond the dense square-lattice Heisenberg
+  model (the 2 x 2 plaquette and the 2 x 3 lattice have bonds that are not nearest neighbours in
+  the MPS order, so TEBD needs swap gates for them).
 - Open questions: meter layout for the main study (every site or k edge meters); definition
   of "cooled" (energy threshold eps or fidelity threshold); whether hardware noise (T1, T2,
   finite meter temperature) enters a feasibility study; entanglement growth during the

@@ -23,6 +23,7 @@ cooling-with-tn = { path = ".", editable = true }
 [tool.pixi.tasks]
 lint = "ruff check --fix code && ruff format code"
 test = "pytest code/cooling_tn/tests"
+test-slow = "pytest code/cooling_tn/tests --runslow"
 lab = "jupyter lab code/simulations"
 trajectories = "python code/results/many_body_trajectories.py"
 
