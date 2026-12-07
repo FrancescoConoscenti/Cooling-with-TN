@@ -31,7 +31,7 @@ from scipy.sparse.linalg import expm_multiply
 from scipy.special import itj0y0
 
 from .models import SpinHamiltonian
-from .sampling import isotropic_quadrature
+from .sampling import SamplingConfig, isotropic_quadrature
 from .sites import AXES, DOWN, INITIAL_LABEL, METER_UP_PROJECTOR, PAULI, RESET_FLIP, RESET_KEEP, STATE_LABELS
 
 # ----------------------------------------------------------------------------------------
