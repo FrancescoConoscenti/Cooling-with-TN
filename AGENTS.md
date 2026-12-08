@@ -204,14 +204,15 @@ Markdown rules (GitHub uses MathJax, VS Code uses KaTeX; write math both support
 - Links to code: relative links, e.g. [`sites.py`](code/cooling_tn/sites.py); a line anchor
   (`code/cooling_tn/sites.py#L91`) jumps to the line on GitHub.
 
-Code map: read the code (package modules, notebooks, results scripts, tests) and describe it in
-two parts. (1) A Mermaid `flowchart TD` of the components and their dependencies (which modules
-import which, which notebooks and scripts call which package functions, which scripts write to
-`data/` and which read from it and produce figures); at most about 25 nodes, small modules
-grouped (the package is one subgraph); node ids are plain words, labels in double quotes.
-(2) A table with one row per component: file as a relative link, role in one line, key
-functions or classes. An interactive map can be generated on request with the `code-map` skill
-(HTML, viewed in a browser).
+Code map: made, and redone after every change of the code structure, with the `codemap` skill
+(`/codemap`), which reads the code and writes the "Code map" section of `OVERVIEW.md`:
+(1) a coloured Mermaid `flowchart LR` of the conceptually important files only (core package,
+checks, first results, complete results, data, TeNPy), grouped by role, with the file name and a
+one-line description inside each box, the skill's fixed palette and shapes, and a legend line
+under the diagram; (2) a table with one row per node: file as a relative link (with line
+anchors), role, key functions or classes. Keep the paragraph above the diagram that says which
+dependencies are drawn. An interactive HTML map can be generated on request with the `code-map`
+plugin.
 
 Whenever the project changes in a way the overview describes (new or restructured package
 modules, new notebooks or results scripts, new results or figures, a change of status, new
@@ -219,7 +220,7 @@ uncertainties or decisions, or open questions):
 
 1. Edit `OVERVIEW.md` with minimal changes: update the affected sections only; adapt the section structure if the project has grown in a new direction.
 2. Update "Uncertainties and decisions": add new ones, mark resolved ones.
-3. If the code structure changed, update the Mermaid diagram and the component table (including line anchors) from the actual code.
+3. If the code structure changed, redo the code map with the `codemap` skill (`/codemap`) from the actual code: diagram, legend and component table (including line anchors).
 4. Check the rendering if possible: validate the Mermaid block with `npx -y @mermaid-js/mermaid-cli -i <file-with-the-block>.mmd -o <out>.svg` (in a cloud container pass a puppeteer config with `"executablePath": "/opt/pw-browsers/chromium"` and `"args": ["--no-sandbox"]` via `-p`), and render the formulas with KaTeX if available; otherwise ask the user to glance at the preview.
 5. Commit `OVERVIEW.md` together with the change it describes.
 

@@ -120,57 +120,89 @@ It fails, as expected, when $\gamma$ approaches the level spacings.
 
 ## Code map
 
-An arrow $A \to B$ means that $B$ imports or calls $A$; arrows to or from the box stand for the package as a whole. TeNPy is used by `sites.py`, `models.py`, `reference.py` and `protocol.py`. Notebooks 01, 02 and 02b import `exact`, `models` and `sampling`, notebook 03 also `rates`, and the two results scripts import `exact`, `models` and `sampling` (the schedules script also reuses the model construction of the trajectories script). Dotted arrows mark validation relations.
+The map shows the files that carry the ideas of the project and how they depend on each other; it was drawn with the `codemap` skill. A solid arrow $A \to B$ means that $B$ imports or calls $A$ (only the dependencies that explain the flow are drawn: `sites.py` is also imported by `exact.py`, `rates.py` and `protocol.py`; every notebook and the results script also import `models` and `sampling`). Dotted arrows mark checks and the external library; arrows to or from a group stand for the whole group.
 
 ```mermaid
-flowchart TD
-    tenpy["TeNPy 1.1.1 (external)"]
-    papers["Papers/: source papers 1 and 2"]
-
-    subgraph pkg["package cooling_tn"]
-        sites["sites.py: merged d=4 site, reset operators"]
-        sampling["sampling.py: random omega_M and couplings"]
-        models["models.py: Hamiltonians H_S, tenpy models"]
-        exact["exact.py: dense simulator, exact qubit results"]
-        rates["rates.py: rate (cascade) model"]
-        reference["reference.py: E0, gap, norm (ED, DMRG)"]
-        protocol["protocol.py: MPS trajectories (TEBD loop stub)"]
+flowchart LR
+    subgraph core["Core package · code/cooling_tn/"]
+        direction TB
+        sites["`**sites.py**
+        merged system + meter site, d = 4, reset`"]
+        models["`**models.py**
+        TFIM and Heisenberg Hamiltonians, chains and lattices`"]
+        sampling["`**sampling.py**
+        random splittings and coupling directions per reset`"]
+        exact["`**exact.py**
+        dense simulator: collisions, channel, averaged map`"]
+        rates["`**rates.py**
+        rate (cascade) model between energy levels`"]
+        reference["`**reference.py**
+        E0, gap and norm from ED and DMRG`"]
+        protocol["`**protocol.py**
+        MPS trajectories (TEBD loop is a stub)`"]
         sites --> models
-        sites --> exact
-        sites --> protocol
         models --> exact
-        models --> reference
-        models --> protocol
         sampling --> exact
-        sampling --> protocol
-        exact --> reference
         exact --> rates
-        sampling --> rates
-        exact -. validation target .-> protocol
+        exact --> reference
+        models --> protocol
+        sampling --> protocol
     end
 
-    tests["tests/test_limits.py: checks (a)-(j)"]
-    nb01["01_single_qubit.ipynb: one qubit, exact averaged map"]
-    nb02["02_many_body.ipynb: reference procedure, N = 3, 4"]
-    nb02b["02b_methods.ipynb: three exact methods, N = 3, 4, 6"]
-    nb03["01b_rate_model.ipynb: rate model against exact results"]
-    refimpl["code/reference/: reference implementation (Mathematica port)"]
-    script["results/many_body_trajectories.py: N = 6 trajectories"]
-    configs["results/configs/*.yml"]
-    data[("data/<run_name>: energies.csv, params.json, log")]
+    subgraph checks["Checks"]
+        tests["`**tests/test_limits.py**
+        known limits, checks (a) to (j)`"]
+        refimpl["`**code/reference/**
+        reference implementation of the protocol, N = 3`"]
+        refimpl -- "reference data" --> tests
+    end
 
-    tenpy --> pkg
-    pkg -->|"exact, models, sampling"| nb01
-    pkg -->|"exact, models, sampling"| nb02
-    pkg -->|"exact, models, sampling"| nb02b
-    pkg -->|"exact, models, rates, sampling"| nb03
-    pkg -->|"exact, models, sampling"| script
-    configs --> script
-    script -->|writes| data
-    tests -. checks .-> pkg
-    refimpl -. reference values .-> tests
-    papers -. reference values .-> tests
+    subgraph explore["First results · code/simulations/"]
+        nb01(["`**01_single_qubit.ipynb**
+        one qubit: exact averaged map, stationary state`"])
+        nb02(["`**02_many_body / 02b_methods.ipynb**
+        N = 3 to 6: schedules, trajectories, cascade`"])
+        nb01b(["`**01b_rate_model.ipynb**
+        rate model tested against exact results`"])
+    end
+
+    subgraph prod["Complete results · code/results/"]
+        script(["`**many_body_trajectories.py**
+        pure-state trajectories from a YAML config`"])
+    end
+
+    data[("`**data/run_name/**
+    energies.csv, params.json, log`")]
+    tenpy[["`**TeNPy**
+    sites, MPS, DMRG`"]]
+
+    tests -. checks .-> core
+    core -. built on .-> tenpy
+    exact --> nb01
+    exact --> nb02
+    rates --> nb01b
+    exact --> script
+    script -- writes --> data
+
+    classDef module fill:#cfe2f3,stroke:#3d6fa6,color:#000
+    classDef test fill:#d9ead3,stroke:#4e8a3e,color:#000
+    classDef explore fill:#fff2cc,stroke:#b8952b,color:#000
+    classDef prod fill:#fce5cd,stroke:#c27a2c,color:#000
+    classDef store fill:#eeeeee,stroke:#777777,color:#000
+    classDef ext fill:#e6dff2,stroke:#6a4fa3,color:#000
+    class sites,models,sampling,exact,rates,reference,protocol module
+    class tests,refimpl test
+    class nb01,nb02,nb01b explore
+    class script prod
+    class data store
+    class tenpy ext
+    style core fill:#f3f7fc,stroke:#3d6fa6,color:#000
+    style checks fill:#f4f9f1,stroke:#4e8a3e,color:#000
+    style explore fill:#fffaeb,stroke:#b8952b,color:#000
+    style prod fill:#fef6ee,stroke:#c27a2c,color:#000
 ```
+
+Blue: core package · green: checks · yellow: first results · orange: complete results · grey: data · purple: external library. Rectangles are modules and tests, rounded boxes are notebooks and scripts that are run, the cylinder is stored data, the double-edged box is an external library.
 
 | Component | Role | Key functions and classes |
 |---|---|---|
@@ -181,13 +213,14 @@ flowchart TD
 | [`rates.py`](code/cooling_tn/rates.py) | Rate (cascade) model: probabilities per collision of the transitions between energy levels (resonant cooling with Rabi saturation, counter-rotating heating), their Markov chain and stationary state | [`RateModel`](code/cooling_tn/rates.py#L51), [`transition_rates`](code/cooling_tn/rates.py#L161), [`rates_from_eigensystem`](code/cooling_tn/rates.py#L113), [`evolve_populations`](code/cooling_tn/rates.py#L185), [`stationary_populations`](code/cooling_tn/rates.py#L197) |
 | [`reference.py`](code/cooling_tn/reference.py) | Ground-state energy, gap and spectral norm from exact diagonalization and DMRG | [`ed_lowest_energies`](code/cooling_tn/reference.py#L32), [`ed_ground_space`](code/cooling_tn/reference.py#L63), [`dmrg_ground_state`](code/cooling_tn/reference.py#L90), [`dmrg_spectral_norm`](code/cooling_tn/reference.py#L127) |
 | [`protocol.py`](code/cooling_tn/protocol.py) | MPS trajectory protocol: configuration and initial state; the TEBD loop is a documented stub | [`ProtocolConfig`](code/cooling_tn/protocol.py#L44), [`initial_state`](code/cooling_tn/protocol.py#L70), [`run_trajectory`](code/cooling_tn/protocol.py#L75) (stub) |
-| [`tests/test_limits.py`](code/cooling_tn/tests/test_limits.py) | Checks (a)–(j) listed in `AGENTS.md`, including the comparison with the reference implementation (data in [`tests/data/`](code/cooling_tn/tests/data/reference_N3_seed1_mean.txt)) and the rate model; (h) and (i) are skipped until the TEBD loop exists; [`check_eq31_plaquette.py`](code/cooling_tn/tests/check_eq31_plaquette.py) is a manual check of Eq. 31 (not run by pytest) | 42 passing tests, 4 skipped (TODO) |
-| [`Passive_cooling_stochastic_directions.py`](code/reference/Passive_cooling_stochastic_directions.py) | Reference implementation of the protocol (Python port of the Mathematica notebook): N = 3 XYZ chain, one density matrix per random schedule | run with `--seed` and `--outdir` |
+| [`tests/test_limits.py`](code/cooling_tn/tests/test_limits.py) | Checks (a)–(j) listed in `AGENTS.md`, including the comparison with the reference implementation (data in [`tests/data/`](code/cooling_tn/tests/data/reference_N3_seed1_mean.txt)) and the rate model; (h) and (i) are skipped until the TEBD loop exists | 42 passing tests, 4 skipped (TODO) |
+| [`code/reference/`](code/reference/Passive_cooling_stochastic_directions.py) | Reference implementation of the protocol (Python port of the Mathematica notebook): N = 3 XYZ chain, one density matrix per random schedule | run with `--seed` and `--outdir` |
 | [`many_body_trajectories.py`](code/results/many_body_trajectories.py) | Results script: pure-state trajectories (N ≤ 6) in parallel from a YAML configuration in [`configs/`](code/results/configs); writes `data/<run_name>/` with `params.json`, `energies.csv` and a log | `build_hamiltonian`, `main`; task `pixi run trajectories` |
 | [`01_single_qubit.ipynb`](code/simulations/01_single_qubit.ipynb) | One qubit: the exact averaged map and its structure, one collision, cooling and heating per collision, stationary state over (γ, t_M), relaxation along random schedules | Sections 1–5, each plot commented |
-| [`02_many_body.ipynb`](code/simulations/02_many_body.ipynb) | Many-body cooling with the procedure of the reference implementation only: N = 3 relaxation and late-time energies, N = 4 schedules at weak and strong coupling, N = 4 XXZ cascade on the 2 × 2 plaquette with level and S^z-sector populations; all data computed in the notebook | Sections 1–3; Section 3 parameter cell (`X_GEOMETRIES`, `run_schedules`); each plot commented |
-| [`02b_methods.ipynb`](code/simulations/02b_methods.ipynb) | The three exact methods (averaged-map fixed point, density matrix per schedule, pure-state trajectories), what each computes and shows, and their results: N = 3 stationary states, N = 4 schedules, N = 6 trajectories of the XXZ chain and 2 × 3 lattice | Sections 1–3, each plot commented |
+| [`02_many_body.ipynb`](code/simulations/02_many_body.ipynb), [`02b_methods.ipynb`](code/simulations/02b_methods.ipynb) | Many-body cooling, all data computed in the notebooks. 02 uses only the procedure of the reference implementation: N = 3 relaxation and late-time energies, N = 4 schedules at weak and strong coupling, N = 4 XXZ cascade on the 2 × 2 plaquette with level and S^z-sector populations. 02b presents the three exact methods (averaged-map fixed point, density matrix per schedule, pure-state trajectories) and their results: N = 3 stationary states, N = 4 schedules, N = 6 trajectories of the XXZ chain and 2 × 3 lattice | Sections 1–3 each; 02 Section 3 parameter cell (`X_GEOMETRIES`, `run_schedules`); each plot commented |
 | [`01b_rate_model.ipynb`](code/simulations/01b_rate_model.ipynb) | The rate model: motivation, step-by-step construction, and test against the exact results of notebooks 01, 02 and 02b | Sections 1–5, each plot commented |
+| `data/<run_name>/` | Outputs of the results script: `energies.csv`, `params.json` and a log per run (currently empty; the notebooks compute their own data) | written only by scripts, never edited by hand |
+| [TeNPy](https://github.com/tenpy/tenpy) 1.1.1 | External tensor-network library: site and model classes, MPS, DMRG (TEBD to come) | used by `sites.py`, `models.py`, `reference.py`, `protocol.py` |
 
 ## How to run
 
@@ -288,6 +321,7 @@ The following points were decided without being certain, or could not be verifie
 - **Decision: the two-dimensional model.** Ref. [1] shows two-dimensional cooling only for the transverse-field Ising model (Fig. 7c). The XXZ model on the open $2\times3$ square lattice, with the parameters of the $N = 6$ XXZ chain, was chosen to compare the same model in one and two dimensions. Its references are the exact ground-state energy and the rate model.
 - **References.** The arXiv number of Ref. [1] (2506.11964) is taken from the project notes and could not be checked (arXiv was not reachable from the setup environment); the PDF in `Papers/` does not state it. Ref. [2] is cited from the local PDF (dated November 9, 2026), without a published reference.
 - **Protocol configuration.** [`ProtocolConfig`](code/cooling_tn/protocol.py#L44) lists the parameters of a run as far as they are known now; observables, the threshold $\varepsilon$ and output options will be added with the TEBD loop.
+- **Decision: content of the code map** (drawn with the `codemap` skill). Notebooks 02 and 02b share one node (same package calls, same system sizes), the YAML configs are folded into the results-script node, and only the dependencies that explain the flow are drawn (the full import list is in the paragraph above the diagram); 15 nodes, above the 6 to 12 the skill aims for, because every package module carries a distinct concept. Alternative: one overview map plus one map of the package.
 
 ## Open questions and further directions
 
