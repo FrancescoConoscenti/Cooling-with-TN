@@ -7,7 +7,7 @@ Modules:
     exact      dense simulator for validation (N <= 6) and exact single-qubit results
     rates      rate (cascade) model: populations of the energy levels as a Markov chain per collision
     reference  E0, spectral gap and ||H_S|| from exact diagonalization and DMRG
-    protocol   MPS trajectory protocol (configuration; TEBD loop still a stub)
+    protocol   MPS trajectories: collision model on merged sites, TEBD per collision, measure-and-reset
 """
 
 __version__ = "0.1.0"

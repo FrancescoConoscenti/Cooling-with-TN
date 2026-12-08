@@ -31,7 +31,8 @@ TeNPy) is pinned in `pixi.lock` for linux-64 and osx-arm64; add another platform
 ## Usage
 
 ```bash
-pixi run test   # tests of known limits (code/cooling_tn/tests/test_limits.py)
+pixi run test   # tests of known limits (code/cooling_tn/tests/test_limits.py), about 3 minutes
+pixi run test-slow   # also the slow statistical tests (i) of the MPS trajectories, about 45 minutes on one core
 pixi run lint   # ruff check --fix and ruff format on code/
 pixi run lab    # JupyterLab on the first-results notebooks in code/simulations/
 pixi run trajectories --config code/results/configs/<name>.yml --workers 4   # pure-state trajectories -> data/<run_name>/
@@ -47,7 +48,7 @@ Package `cooling_tn` (in `code/cooling_tn/`):
 | `exact.py` | dense simulator (collisions, resets, density matrix per schedule with the populations of levels and S^z sectors, pure-state trajectories, averaged map from samples and its fixed point, the averaged map of one qubit), single-site selection rule, exact single-qubit results |
 | `rates.py` | rate (cascade) model: probabilities per collision of the transitions between the energy levels of H_S, their Markov chain, stationary state |
 | `reference.py` | E0, spectral gap and spectral norm from ED and DMRG |
-| `protocol.py` | MPS trajectory protocol: configuration (TEBD loop not written yet) |
+| `protocol.py` | MPS trajectories on merged sites: collision model, TEBD per collision, Born-rule measure-and-reset, ground state embedded on merged sites, diagnostics (entanglement, bond dimension, truncation error, meter excitation) |
 
 The reference implementation of the protocol, a Python port of the Mathematica notebook
 `Passive_cooling_stochastic_directions.nb`, is `code/reference/Passive_cooling_stochastic_directions.py`;
@@ -67,3 +68,4 @@ For each result: the exact command and the data folder it came from.
 | Many-body cooling with the reference procedure only (one density matrix per random schedule): N = 3 relaxation and late-time energies, N = 4 schedules at weak and strong coupling, N = 4 XXZ cascade on the 2 x 2 plaquette (Section 3; size, geometry and protocol set in its parameter cell), with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02_many_body.ipynb` | none: every section computes its own data (seeded, stored in the notebook outputs). executed 2026-12-04 in VS Code (Section 3 with 500 collisions); Section 3 re-executed 2026-12-07 with the plaquette only (same seeds, same plaquette results) and the clearer first-step figure |
 | The three exact methods (averaged-map fixed point N = 3, density matrix per schedule N = 4, pure-state trajectories N = 6) and their results, formerly in notebook 02 | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/02b_methods.ipynb` | N = 3, 4: none (seeded, stored in the notebook outputs); N = 6: computed in the notebook (about 45 minutes with 4 workers), same seeds as the three fig7 configurations above. Outputs carried over from the earlier execution of notebook 02 (same code) |
 | Rate (cascade) model: motivation, construction, and test against the exact results of notebooks 01, 02 and 02b, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/01b_rate_model.ipynb` | N <= 4: none (seeded, stored in the notebook outputs); N = 6: computed in the notebook (about 45 minutes with 4 workers), same seeds as the three fig7 configurations above |
+| Tensor networks: mixed states and their TN representations (explanation, N = 3 illustration), TEBD on merged sites and its accuracy, MPS trajectories reproducing the single-qubit relaxation of notebook 01 and the N = 4 weak- and strong-coupling dynamics of notebook 02, with plots and comments | `pixi run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 code/simulations/03_tensor_networks.ipynb` | none (seeded, stored in the notebook outputs); about 45 minutes with 4 workers, executed 2026-12-07 in a cloud container (pip environment with the versions of `pixi.lock`; pixi not available there; executed cell by cell with `nbclient`, which runs the same kernel as the command shown, to keep partial outputs if the run is interrupted) |
