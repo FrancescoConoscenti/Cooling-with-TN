@@ -85,6 +85,19 @@ Decisions already taken:
   strong coupling, Section 2) with MPS trajectories (`protocol.run_trajectory`), next to the exact
   results; Section 3.3 cools the same N = 4 chain with one meter at the chain end (qubit sites,
   d = 2, elsewhere). Sizes beyond exact reach are not in the notebook (they belong in `code/results/`).
+- Notebook 03b (tensor networks, continued), Part 1: compares the error and the cost of the three
+  representations of the mixed state (MPO of vec(rho), locally purified MPS, pure-state
+  trajectories) on one N = 3 schedule against its exact density matrix, and the extra runs that
+  trajectories need over one-schedule density matrices (variance ratio R). The MPO and the
+  purification are defined in the notebook itself, not in the package (decided by the user: they
+  are comparisons, not tools of the project). Part 2: the seven checks before larger N, on the XYZ
+  chain J_a = (1, 1.2, 0.7) with the weak-coupling setting (a meter on every site, omega_M uniform
+  on [0, E_max - E0], gamma = 0.04 Delta_N, t_M = 30/J): bridge to dense trajectories with the
+  same random numbers (N = 6, 8), Trotter error with the windows of N = 10 and 20, convergence in
+  chi_max and svd_min, entanglement of the transient (eigenstates by ED up to N = 12), DMRG
+  references and the definition of "cooled", statistics of t_eps (N = 4), cost. Short windows of
+  collisions only; the complete checks belong in the production scripts. 2D lattices go in
+  another notebook.
 - TEBD settings of the first MPS results: Suzuki-Trotter order 4, dt = 0.2/J (one collision at
   t_M = 30/J, N = 4, omega_M <= 10 J: infidelity <= 1.4e-5; relative error of the meter excitation
   1-2e-3 at weak coupling, where it is ~0.01, and 2e-4 at strong coupling); chi_max >= 4**(N/2)
@@ -162,7 +175,8 @@ Decisions already taken:
   reference, protocol). Reusable functions only, no hard-coded parameters.
 - `code/cooling_tn/tests/`: tests of known limits (`test_limits.py`) and regressions.
 - `code/simulations/`: notebooks for quick, small-scale first results; every plot is followed
-  by a markdown cell commenting it. Notebooks import the package and do not redefine physics.
+  by a markdown cell commenting it. Notebooks import the package and do not redefine physics
+  (exception, decided by the user: the MPO and purification representations of notebook 03b).
 - `code/results/`: scripts for longer production runs (parameters from command line or config
   file, logging to console and to a log file in the run folder, outputs in `data/<run-name>/`
   with `params.json`, runnable on a cluster unchanged); final figures in `code/results/figures/`.
@@ -280,6 +294,17 @@ uncertainties or decisions, or open questions):
   single-qubit relaxation of notebook 01 and the N = 4 weak- and strong-coupling dynamics of
   notebook 02; one edge meter with qubit sites elsewhere cools the same chain to the same energy,
   about 3-5 times more slowly).
+- Representations and checks before larger N (N <= 10 trajectories, ED to 12, DMRG to 40):
+  `code/simulations/03b_representations_and_checks.ipynb` (N = 3: untruncated MPO exact, truncated
+  MPO loses trace and positivity, purification exact only with K = 2^n, trajectories need R =
+  3.5-14 times more runs; XYZ chain, gamma = 0.04 Delta_N, t_M = 30/J: TEBD = dense at N = 6, 8
+  (infidelity grows as n^2, outcomes and energies agree); dt = 0.2/J fine for the windows of
+  N <= 20; truncation lowers the energy (fake cooling), svd_min = 1e-8 cheaper than chi_max;
+  eigenstate entanglement ~0.25 bit per site mid-spectrum, trajectories at N <= 12 stay among
+  3-4 levels; DMRG = ED; N Delta_N drops at N = 40; degenerate level needs the level population;
+  cooling limit ~0.011 J per site (rate model), so eps = Delta_N/10 unreachable from N ~ 10;
+  t_eps first passage independent of eps below the gap, sigma/mu = 0.71 at N = 4 (M ~ 200);
+  N = 10: 68-227 s per collision, ~1e4 core-hours per run with this recipe).
 - Decided: published gamma values are not used as benchmarks (they may use another convention;
   earlier comparisons with published figures are on branch claude/zealous-meitner-jdf8mg); the
   reference implementation defines the protocol and is checked in the tests.
@@ -288,6 +313,10 @@ uncertainties or decisions, or open questions):
   model (the 2 x 2 plaquette and the 2 x 3 lattice have bonds that are not nearest neighbours in
   the MPS order, so TEBD needs swap gates for them).
 - Open questions: meter layout for the main study (every site or k edge meters); definition
-  of "cooled" (energy threshold eps or fidelity threshold); whether hardware noise (T1, T2,
-  finite meter temperature) enters a feasibility study; entanglement growth during the
-  transient limiting chi; gapless models needing gamma and t_M that scale with N.
+  of "cooled" (energy or fidelity threshold; mean first-passage time or crossing of the mean
+  energy; level population for degenerate levels; notebook 03b, Sections 2.5-2.6); scaling of
+  gamma, t_M and the omega_M window with N (with gamma ~ Delta_N and fixed t_M the cooling limit
+  is extensive and n_eps ~ N^3; a window of fixed width ~12 J is the first change to test);
+  the gap of the XYZ chain at N >= 40 (possible quasi-degenerate doublet); entanglement of the
+  transient at N >= 20; whether hardware noise (T1, T2, finite meter temperature) enters a
+  feasibility study; gapless models.

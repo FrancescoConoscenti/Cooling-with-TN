@@ -174,8 +174,8 @@ def mps_to_vector(psi: MPS) -> np.ndarray:
     ``exact.py`` has a meter on every site; on a site without a meter it is put in |down>
     (``sites.site_embedding``), the state of a meter that is not coupled. The vector has 4**N entries.
     """
-    if psi.L > 7:
-        raise ValueError(f"dense vector of 4**{psi.L} entries requested; meant for N <= 7")
+    if psi.L > 8:  # 4**8 = 65536 amplitudes (1 MB): the largest size of the dense simulator
+        raise ValueError(f"dense vector of 4**{psi.L} entries requested; meant for N <= 8")
     theta = psi.get_theta(0, psi.L).itranspose([f"p{i}" for i in range(psi.L)] + ["vL", "vR"])
     T = theta.to_ndarray()[..., 0, 0] * psi.norm  # finite MPS: trivial virtual legs of dimension 1
     for i, site in enumerate(psi.sites):
