@@ -83,7 +83,8 @@ Decisions already taken:
   are the method used) and how a collision is evolved with TEBD on merged sites, and reproduces
   results of notebooks 01 (single-qubit relaxation, Section 6) and 02 (N = 4 chain at weak and
   strong coupling, Section 2) with MPS trajectories (`protocol.run_trajectory`), next to the exact
-  results. Sizes beyond exact reach are not in the notebook (they belong in `code/results/`).
+  results; Section 3.3 cools the same N = 4 chain with one meter at the chain end (qubit sites,
+  d = 2, elsewhere). Sizes beyond exact reach are not in the notebook (they belong in `code/results/`).
 - TEBD settings of the first MPS results: Suzuki-Trotter order 4, dt = 0.2/J (one collision at
   t_M = 30/J, N = 4, omega_M <= 10 J: infidelity <= 1.4e-5; relative error of the meter excitation
   1-2e-3 at weak coupling, where it is ~0.01, and 2e-4 at strong coupling); chi_max >= 4**(N/2)
@@ -277,7 +278,8 @@ uncertainties or decisions, or open questions):
 - First MPS results (N <= 4): `code/simulations/03_tensor_networks.ipynb` (mixed states and their
   TN representations; TEBD on merged sites and its accuracy; MPS trajectories reproduce the
   single-qubit relaxation of notebook 01 and the N = 4 weak- and strong-coupling dynamics of
-  notebook 02).
+  notebook 02; one edge meter with qubit sites elsewhere cools the same chain to the same energy,
+  about 3-5 times more slowly).
 - Decided: published gamma values are not used as benchmarks (they may use another convention;
   earlier comparisons with published figures are on branch claude/zealous-meitner-jdf8mg); the
   reference implementation defines the protocol and is checked in the tests.
