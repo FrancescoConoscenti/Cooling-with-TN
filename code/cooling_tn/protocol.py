@@ -1,4 +1,7 @@
-"""Stochastic trajectories of the cooling protocol with MPS on merged d = 4 sites.
+"""Stochastic trajectories of the cooling protocol with MPS on the protocol chain.
+
+The chain (``models.protocol_lattice``) has a merged system + meter site (d = 4) on every site
+with a meter and a plain qubit site (d = 2) on every site without one (``sites.protocol_sites``).
 
 One trajectory (paper 1, Sec. III C; paper 2, Sec. II), with a pure-state MPS:
 
@@ -35,12 +38,21 @@ import numpy as np
 from scipy.linalg import expm
 from tenpy.algorithms import tebd
 from tenpy.linalg import np_conserved as npc
-from tenpy.models.lattice import Chain
+from tenpy.models.lattice import Lattice
 from tenpy.networks.mps import MPS
 
-from .models import MergedChainModel, SpinHamiltonian, tenpy_merged_model
+from .models import MergedChainModel, SpinHamiltonian, protocol_lattice, tenpy_merged_model
 from .sampling import SamplingConfig, draw_reset
-from .sites import AXES, INITIAL_LABEL, METER_OP_NAMES, SYSTEM_OP_NAMES, MergedSite, local_op, onsite_meter_hamiltonian
+from .sites import (
+    AXES,
+    METER_OP_NAMES,
+    SYSTEM_OP_NAMES,
+    MergedSite,
+    initial_labels,
+    local_op,
+    onsite_meter_hamiltonian,
+    site_embedding,
+)
 
 
 @dataclass(frozen=True)
@@ -78,10 +90,10 @@ class ProtocolConfig:
 
 
 class CollisionChainModel(MergedChainModel):
-    """H_tot of one collision on merged sites: H_S (x) 1 plus the on-site meter terms.
+    """H_tot of one collision on the protocol chain: H_S (x) 1 plus the on-site meter terms.
 
-    model_params: as ``MergedChainModel`` plus 'meter_sites' (k,), 'omega_M' (k,), 'K' (k, 3, 3).
-    On site j: (omega_M / 2) tau_z + sum_ab K[a, b] sigma_a tau_b (``sites.onsite_meter_hamiltonian``);
+    model_params: as ``MergedChainModel`` ('hamiltonian', 'meter_sites' (k,)) plus 'omega_M' (k,), 'K' (k, 3, 3).
+    On meter site j: (omega_M / 2) tau_z + sum_ab K[a, b] sigma_a tau_b (``sites.onsite_meter_hamiltonian``);
     'Sigmax Taux' is the product of the two operators on the same site (they commute).
     """
 
@@ -105,9 +117,7 @@ class CollisionChainModel(MergedChainModel):
 
 def collision_model(H: SpinHamiltonian, meter_sites: tuple[int, ...], omega_M: np.ndarray, K: np.ndarray) -> CollisionChainModel:
     """tenpy model of H_tot for one collision (finite MPS, open boundaries); needs N >= 2."""
-    params = {"lattice": "Chain", "L": H.N, "bc_MPS": "finite", "bc_x": "open", "hamiltonian": H}
-    params.update(meter_sites=tuple(meter_sites), omega_M=omega_M, K=K)
-    return CollisionChainModel(params)
+    return CollisionChainModel({"hamiltonian": H, "meter_sites": tuple(meter_sites), "omega_M": omega_M, "K": K})
 
 
 def single_site_hamiltonian(H: SpinHamiltonian, omega_M: float, K: np.ndarray) -> np.ndarray:
@@ -121,26 +131,26 @@ def single_site_hamiltonian(H: SpinHamiltonian, omega_M: float, K: np.ndarray) -
     return h + onsite_meter_hamiltonian(omega_M, K)
 
 
-def merged_lattice(N: int) -> Chain:
-    """Open chain of N merged sites (finite MPS)."""
-    return Chain(N, MergedSite(), bc="open", bc_MPS="finite")
+def _initial_state_lat(lat: Lattice) -> MPS:
+    return MPS.from_lat_product_state(lat, [initial_labels(lat.mps_sites())])
 
 
 def initial_state(model: MergedChainModel) -> MPS:
     """Product MPS with every system spin up and every meter in |down>."""
-    return MPS.from_lat_product_state(model.lat, [[INITIAL_LABEL]])
+    return _initial_state_lat(model.lat)
 
 
-def initial_state_N(N: int) -> MPS:
-    """``initial_state`` for any N >= 1 (a single merged site has no tenpy chain model)."""
-    return MPS.from_lat_product_state(merged_lattice(N), [[INITIAL_LABEL]])
+def initial_state_N(N: int, meter_sites: tuple[int, ...]) -> MPS:
+    """``initial_state`` for any N >= 1 (a single site has no tenpy chain model)."""
+    return _initial_state_lat(protocol_lattice(N, meter_sites))
 
 
-def embed_system_mps(psi_S: MPS) -> MPS:
-    """psi_S (x) |down ... down>_M on merged sites, from an MPS on qubit sites (d = 2).
+def embed_system_mps(psi_S: MPS, meter_sites: tuple[int, ...]) -> MPS:
+    """psi_S (x) |down ... down>_M on the protocol chain, from an MPS on qubit sites (d = 2).
 
-    Merged local index 2 s + m (``sites.py``): B_merged[vL, 2 s + 1, vR] = B[vL, s, vR], other entries 0.
-    Used for the ground state of H_S (``reference.dmrg_ground_state``).
+    On a meter site, merged local index 2 s + m (``sites.py``): B_merged[vL, 2 s + 1, vR] = B[vL, s, vR],
+    other entries 0; on a site without a meter, B is kept. Used for the ground state of H_S
+    (``reference.dmrg_ground_state``).
     """
     if psi_S.bc != "finite":
         raise ValueError("only finite MPS")
@@ -148,23 +158,29 @@ def embed_system_mps(psi_S: MPS) -> MPS:
         raise ValueError("expected qubit sites (d = 2)")
     psi_S = psi_S.copy()
     psi_S.canonical_form()  # DMRG with the mixer can return a state that is not in canonical form
+    lat = protocol_lattice(psi_S.L, meter_sites)
     Bs, SVs = [], [psi_S.get_SL(0)]
-    for i in range(psi_S.L):
+    for i, site in enumerate(lat.mps_sites()):
         B = psi_S.get_B(i, form="B").transpose(["p", "vL", "vR"]).to_ndarray()
-        Bm = np.zeros((4,) + B.shape[1:], dtype=complex)
-        Bm[1::2] = B  # meter index m = 1 (down): merged indices 1 (up_down) and 3 (down_down)
-        Bs.append(Bm)
+        E = site_embedding(psi_S.sites[i])  # (4, 2) for the qubit site of psi_S: |s> -> |s>_sys (x) |down>_meter
+        Bs.append(np.tensordot(E, B, axes=(1, 0)) if isinstance(site, MergedSite) else B)
         SVs.append(psi_S.get_SR(i))
-    lat = merged_lattice(psi_S.L)
     return MPS.from_Bflat(lat.mps_sites(), Bs, SVs, bc="finite", dtype=complex, form="B", unit_cell_width=lat.mps_unit_cell_width)
 
 
 def mps_to_vector(psi: MPS) -> np.ndarray:
-    """Dense state vector of a finite MPS on merged sites, in the order of ``exact.py`` (small N only)."""
+    """Dense state vector of a finite MPS on the protocol chain, in the register of ``exact.py`` (small N only).
+
+    ``exact.py`` has a meter on every site; on a site without a meter it is put in |down>
+    (``sites.site_embedding``), the state of a meter that is not coupled. The vector has 4**N entries.
+    """
     if psi.L > 7:
         raise ValueError(f"dense vector of 4**{psi.L} entries requested; meant for N <= 7")
     theta = psi.get_theta(0, psi.L).itranspose([f"p{i}" for i in range(psi.L)] + ["vL", "vR"])
-    return theta.to_ndarray().reshape(-1) * psi.norm
+    T = theta.to_ndarray()[..., 0, 0] * psi.norm  # finite MPS: trivial virtual legs of dimension 1
+    for i, site in enumerate(psi.sites):
+        T = np.moveaxis(np.tensordot(site_embedding(site), T, axes=(1, i)), 0, i)
+    return T.reshape(-1)
 
 
 def _site_op(psi: MPS, op: np.ndarray) -> npc.Array:
@@ -235,12 +251,12 @@ def measure_and_reset(
     return p_up, outcomes
 
 
-def _energy_measurer(H: SpinHamiltonian):
-    """Function psi -> <H_S> on merged sites."""
+def _energy_measurer(H: SpinHamiltonian, meter_sites: tuple[int, ...]):
+    """Function psi -> <H_S> on the protocol chain with meters on ``meter_sites``."""
     if H.N == 1:
         h_S = single_site_hamiltonian(H, 0.0, np.zeros((3, 3)))  # H_S (x) 1 on the single site
         return lambda psi: float(np.real(psi.expectation_value(_site_op(psi, h_S))[0]))
-    H_MPO = tenpy_merged_model(H).H_MPO
+    H_MPO = tenpy_merged_model(H, meter_sites).H_MPO
     return lambda psi: float(np.real(H_MPO.expectation_value(psi)))
 
 
@@ -258,13 +274,14 @@ def run_trajectory(
     """One stochastic trajectory of ``cfg.n_resets`` collisions (see the module docstring).
 
     rng: draws the parameters of each collision (if ``schedule`` is None) and the meter outcomes.
-    ground_state: MPS on merged sites (``embed_system_mps``) whose population |<g|psi>|^2 is
-    recorded, or None (not recorded).
+    ground_state: MPS on the protocol chain (``embed_system_mps`` with ``cfg.meter_sites``) whose
+    population |<g|psi>|^2 is recorded, or None (not recorded).
     schedule: None (parameters drawn from ``rng`` collision by collision, the random stream of
     ``exact.pure_trajectory_energies``), or (omega_M, K) of shapes (n_resets, k), (n_resets, k, 3, 3)
     from ``sampling.draw_schedule`` (then ``rng`` draws only the outcomes).
     record_vectors: if True, also return 'vectors', the dense state after each reset (n+1, 4**N),
-    in the basis of ``exact.py`` (``mps_to_vector``; small N only, for comparisons with exact results).
+    in the register of ``exact.py`` (``mps_to_vector``, meters not coupled in |down>; small N only,
+    for comparisons with exact results).
 
     Returns arrays indexed by collision: 't' (n+1), 'energy' <H_S> after each reset (n+1),
     'gs_population' (n+1, or None), 'entropy' per bond after each reset (n+1, N-1) and
@@ -278,8 +295,8 @@ def run_trajectory(
         omega_s, K_s = (np.asarray(x, dtype=float) for x in schedule)
         if omega_s.shape != (n, k) or K_s.shape != (n, k, 3, 3):
             raise ValueError(f"schedule must have shapes {(n, k)}, {(n, k, 3, 3)}, got {omega_s.shape}, {K_s.shape}")
-    energy = _energy_measurer(H)
-    psi = initial_state_N(N)
+    energy = _energy_measurer(H, cfg.meter_sites)
+    psi = initial_state_N(N, cfg.meter_sites)
 
     out = {
         "t": cfg.t_M * np.arange(n + 1),

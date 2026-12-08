@@ -42,13 +42,13 @@ Package `cooling_tn` (in `code/cooling_tn/`):
 
 | module | content |
 |---|---|
-| `sites.py` | merged system+meter site (d = 4), local operators, reset Kraus operators |
+| `sites.py` | merged system+meter site (d = 4), qubit site (d = 2) where there is no meter, local operators, reset Kraus operators |
 | `models.py` | system Hamiltonians as Pauli-term lists (chains, square lattices); tenpy models on qubit or merged sites |
 | `sampling.py` | meter splittings, coupling ensembles of papers 1 and 2 (one direction shared by all meters, as in the reference implementation, or one per meter), seeded generators, quasi-Monte Carlo (Sobol) parameter samples |
 | `exact.py` | dense simulator (collisions, resets, density matrix per schedule with the populations of levels and S^z sectors, pure-state trajectories, averaged map from samples and its fixed point, the averaged map of one qubit), single-site selection rule, exact single-qubit results |
 | `rates.py` | rate (cascade) model: probabilities per collision of the transitions between the energy levels of H_S, their Markov chain, stationary state |
 | `reference.py` | E0, spectral gap and spectral norm from ED and DMRG |
-| `protocol.py` | MPS trajectories on merged sites: collision model, TEBD per collision, Born-rule measure-and-reset, ground state embedded on merged sites, diagnostics (entanglement, bond dimension, truncation error, meter excitation) |
+| `protocol.py` | MPS trajectories on merged sites (qubit sites where there is no meter): collision model, TEBD per collision, Born-rule measure-and-reset, ground state embedded on merged sites, diagnostics (entanglement, bond dimension, truncation error, meter excitation) |
 
 The reference implementation of the protocol, a Python port of the Mathematica notebook
 `Passive_cooling_stochastic_directions.nb`, is `code/reference/Passive_cooling_stochastic_directions.py`;

@@ -13,18 +13,19 @@ Mouloudakis, Langbehn et al., "Cooling to the Answer"):
 
 A ``SpinHamiltonian`` is a backend-independent list of terms. It is turned into
 sparse matrices in ``exact.py`` and into tenpy models here, on plain qubit sites
-(``SpinHalfSite``, for DMRG references) or on merged d = 4 sites (``MergedSite``,
-for the cooling protocol). All backends therefore share one definition.
+(``SpinHalfSite``, for DMRG references) or on the chain of the cooling protocol (merged
+d = 4 sites ``MergedSite`` where a meter is attached, qubit sites elsewhere). All
+backends therefore share one definition.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tenpy.models.lattice import TrivialLattice
 from tenpy.models.model import CouplingMPOModel, NearestNeighborModel
-from tenpy.networks.site import SpinHalfSite
 
-from .sites import SYSTEM_OP_NAMES, MergedSite
+from .sites import SYSTEM_OP_NAMES, protocol_sites, qubit_site
 
 
 @dataclass(frozen=True)
@@ -155,18 +156,28 @@ class QubitChainModel(_PauliTermChainModel):
     """H_S on plain qubit sites (d = 2), used for DMRG reference quantities."""
 
     def init_sites(self, model_params):
-        return SpinHalfSite(conserve=None)
+        return qubit_site()
+
+
+def protocol_lattice(N: int, meter_sites: tuple[int, ...]) -> TrivialLattice:
+    """Open chain (finite MPS) of the cooling protocol: ``sites.protocol_sites(N, meter_sites)``.
+
+    The sites differ from one position to the next (d = 4 with a meter, d = 2 without), so the
+    lattice is a single unit cell of N sites; the terms are added by MPS index, as on a chain.
+    """
+    return TrivialLattice(protocol_sites(N, meter_sites), bc="open", bc_MPS="finite")
 
 
 class MergedChainModel(_PauliTermChainModel):
-    """H_S (x) 1_meters on merged system+meter sites (d = 4), used by the cooling protocol.
+    """H_S (x) 1_meters on the chain of the cooling protocol (``protocol_lattice``).
 
-    The meter terms (splitting and coupling) are on-site and redrawn at every reset; they
-    are added by the protocol, not here.
+    model_params: 'hamiltonian' (``SpinHamiltonian``) and 'meter_sites': merged system+meter
+    sites (d = 4) there, qubit sites (d = 2) elsewhere. The meter terms (splitting and
+    coupling) are on-site and redrawn at every reset; they are added by the protocol, not here.
     """
 
-    def init_sites(self, model_params):
-        return MergedSite()
+    def init_lattice(self, model_params):
+        return protocol_lattice(model_params["hamiltonian"].N, tuple(model_params["meter_sites"]))
 
 
 def _chain_params(H: SpinHamiltonian) -> dict:
@@ -178,6 +189,6 @@ def tenpy_qubit_model(H: SpinHamiltonian) -> QubitChainModel:
     return QubitChainModel(_chain_params(H))
 
 
-def tenpy_merged_model(H: SpinHamiltonian) -> MergedChainModel:
-    """tenpy model of H_S (x) 1_meters on merged d = 4 sites (finite MPS, open boundaries)."""
-    return MergedChainModel(_chain_params(H))
+def tenpy_merged_model(H: SpinHamiltonian, meter_sites: tuple[int, ...]) -> MergedChainModel:
+    """tenpy model of H_S (x) 1_meters on the protocol chain with meters on ``meter_sites`` (finite MPS, open boundaries)."""
+    return MergedChainModel({"hamiltonian": H, "meter_sites": tuple(meter_sites)})

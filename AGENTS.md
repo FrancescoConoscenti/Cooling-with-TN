@@ -53,7 +53,10 @@ Decisions already taken:
   random numbers (test (d)); when the papers and the reference implementation differ, the
   reference implementation defines the protocol.
 - System qubit i and meter i are merged into one site of dimension d = 4: meter terms are
-  on-site, so a nearest-neighbour H_S stays nearest-neighbour and TEBD applies.
+  on-site, so a nearest-neighbour H_S stays nearest-neighbour and TEBD applies. A site without
+  a meter (e.g. meters on the last k sites, paper 2) is a plain qubit site, d = 2
+  (`sites.protocol_sites`): a meter that is never coupled stays in |down> and is left out of
+  the MPS; `exact.py` keeps a meter on every site and `protocol.mps_to_vector` puts it in |down>.
 - Pure-state MPS quantum trajectories are the default. The meter reset is unravelled as:
   measure tau_z with the Born rule, apply tau_x if the outcome is up (on-site, does not
   raise the bond dimension).
@@ -99,7 +102,8 @@ Decisions already taken:
 - Open boundary conditions.
 - Merged-site basis |s>_sys (x) |m>_meter in numpy kron order, up = 0:
   [up_up, up_down, down_up, down_down]; fixed only in `code/cooling_tn/sites.py`. The dense
-  register of `exact.py` uses the same order (qubits s_0, m_0, s_1, m_1, ...).
+  register of `exact.py` uses the same order (qubits s_0, m_0, s_1, m_1, ...). Qubit sites (no
+  meter): tenpy `SpinHalfSite(conserve=None)`, same Pauli names, up = 0.
 - Coupling matrix K per meter: H_SM = sum_{a,b} K[a, b] sigma_a (x) tau_b.
 - Initial state: all system spins up, all meters down.
 - Every run is seeded (`sampling.trajectory_rngs`) and fully described by its config file;
@@ -107,8 +111,11 @@ Decisions already taken:
 
 ## Checks (`code/cooling_tn/tests/test_limits.py`)
 
-- (a) merged site: operators Hermitian, kron ordering, tau_z|down> = -|down>; tenpy merged
-  model equals the dense H_S (x) 1_M; initial state; square-lattice bonds (3 x 2 has 7 bonds,
+- (a) merged site: operators Hermitian, kron ordering, tau_z|down> = -|down>; qubit site (no
+  meter): same Pauli names, up = 0, embedded as |s>|down>; tenpy merged model and collision
+  model equal the dense H_S (x) 1_M and H_tot, with meters on every site or on some sites (then
+  restricted to the uncoupled meters in |down>, a subspace they do not leave); initial state;
+  embedded ground state; square-lattice bonds (3 x 2 has 7 bonds,
   Ly = 1 is the chain) and heisenberg_lattice on chain bonds equals heisenberg_chain.
 - (b) omega_M samples non-negative and bounded; same seed gives identical draws; isotropic
   directions and quadrature have the moments of the uniform sphere; 'isotropic_shared' gives
@@ -136,7 +143,7 @@ Decisions already taken:
 - (h) MPS trajectories (`protocol.py`): the tenpy collision model equals the dense H_tot (check a);
   a TEBD trajectory with the same draws and measurement random numbers equals the dense one
   collision by collision (state overlap, marginal p_up, outcomes, energy; N = 1, 3, 4 with an edge
-  meter, 6), and after each reset its bond dimension is at most that of a state of N qubits
+  meter, 4 with meters on sites 2 and 0 only, 6; qubit sites where there is no meter), and after each reset its bond dimension is at most that of a state of N qubits
   (the zero Schmidt values left by the reset are dropped); the average over outcomes of trajectories following one schedule equals the exact
   channel evolution of that schedule; trajectories with independent draws average to the averaged
   map (N = 2, quasi-Monte Carlo map).
@@ -244,15 +251,15 @@ uncertainties or decisions, or open questions):
 
 ## Status
 
-- Implemented and tested: merged d = 4 site, Hamiltonians (TFIM, Heisenberg family) with a
+- Implemented and tested: merged d = 4 site (qubit d = 2 site where there is no meter), Hamiltonians (TFIM, Heisenberg family) with a
   dense and a tenpy backend, sampling of the protocol parameters, dense simulator (collision,
   measure-and-reset, exact channel, density matrix per schedule with level and S^z-sector
   populations, averaged map, fixed point), exact single-qubit results of
   paper 1, reference quantities from ED and DMRG.
 - Implemented and tested: the rate (cascade) model `rates.py`, check (j).
 - Implemented and tested: the TEBD trajectory loop `protocol.run_trajectory` (collision model on
-  merged sites, TEBD per collision, Born-rule measure-and-reset, optional given schedule, ground
-  state of H_S embedded on merged sites, diagnostics: entanglement, bond dimension, truncation
+  merged sites and qubit sites without a meter, TEBD per collision, Born-rule measure-and-reset,
+  optional given schedule, ground state of H_S embedded on the chain, diagnostics: entanglement, bond dimension, truncation
   error, meter excitation), checks (h) and (i).
 - First results (dense, N <= 6): `code/simulations/01_single_qubit.ipynb` (the exact averaged map
   and its structure; one collision; cooling C and heating H per collision; stationary state,

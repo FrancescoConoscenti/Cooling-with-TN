@@ -10,6 +10,7 @@ Letters (a)-(j) follow the list of checks in AGENTS.md. Tests (h) and (i) need t
 trajectory engine (protocol.run_trajectory) and are skipped until it exists.
 """
 
+import itertools
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,14 @@ from tenpy.algorithms.exact_diag import ExactDiag
 def random_state(rng, dim):
     v = rng.normal(size=dim) + 1j * rng.normal(size=dim)
     return v / np.linalg.norm(v)
+
+
+def _chain_in_register(N, meter_sites):
+    """Isometry from the protocol chain (merged sites on meter_sites, qubit sites elsewhere) to the register of
+    exact.py (a meter on every site). Column = basis state of the chain in kron order of its sites; a site without
+    a meter has its meter in |down>. Built from exact.product_state, independently of sites.site_embedding."""
+    local = [sites.STATE_LABELS if j in meter_sites else ("up_down", "down_down") for j in range(N)]
+    return np.array([exact.product_state(list(labels)) for labels in itertools.product(*local)]).T
 
 
 # ----------------------------------------------------------------------------------------
@@ -52,6 +61,24 @@ def test_merged_site_operators():
         np.testing.assert_array_equal(sigma_z @ e, s_val * e)
 
 
+def test_qubit_site_and_chain_layout():
+    """(a) A site without a meter is a qubit site (d = 2) with the system Paulis of the merged site under the same
+    names and up = 0 (sigma_z|up> = +|up>); protocol_sites puts merged sites exactly on the meter sites; the
+    embedding of a qubit site into the register of exact.py is |s> -> |s>|down> (exact comparisons)."""
+    q = sites.qubit_site()
+    assert q.dim == 2 and q.state_labels[sites.QUBIT_INITIAL_LABEL] == sites.UP
+    for p in sites.AXES:
+        np.testing.assert_array_equal(q.get_op(sites.SYSTEM_OP_NAMES[p]).to_ndarray(), sites.PAULI[p])
+    layout = sites.protocol_sites(5, (4, 1))
+    assert [s.dim for s in layout] == [2, 4, 2, 2, 4]
+    assert sites.initial_labels(layout) == ["up", "up_down", "up", "up", "up_down"]
+    E = sites.site_embedding(q)
+    for s_val, label in ((sites.UP, "up_down"), (sites.DOWN, "down_down")):
+        np.testing.assert_array_equal(E[:, s_val], exact.product_state([label]))
+    with pytest.raises(ValueError):
+        sites.protocol_sites(3, (3,))
+
+
 def test_onsite_meter_hamiltonian():
     """(a) h = (omega/2) 1(x)tau_z + sum K_ab sigma_a(x)tau_b is Hermitian and matches paper 1, Eq. (24).
 
@@ -69,15 +96,21 @@ def test_onsite_meter_hamiltonian():
 
 
 @pytest.mark.parametrize("H", [models.heisenberg_chain(3, 1.0, 1.2, 0.7), models.tfim_chain(3, 1.0, 1.2)])
-def test_tenpy_merged_model_equals_dense(H):
-    """(a) The tenpy model on merged sites equals H_S (x) 1_M of the dense simulator.
+@pytest.mark.parametrize("meter_sites", [(0, 1, 2), (2,), (1,)], ids=["all_meters", "edge_meter", "middle_meter"])
+def test_tenpy_merged_model_equals_dense(H, meter_sites):
+    """(a) The tenpy model on the protocol chain equals H_S (x) 1_M of the dense simulator.
 
     Both are built from the same SpinHamiltonian by independent code (tenpy MPO vs sparse
-    kron products); equality also confirms that both use the same merged basis order.
+    kron products); equality also confirms that both use the same merged basis order. With
+    meters on some sites only, the chain has qubit sites elsewhere and equals the dense H_S
+    restricted to those meters in |down> (_chain_in_register), a subspace H_S does not leave.
     """
-    ed = ExactDiag(models.tenpy_merged_model(H))
+    ed = ExactDiag(models.tenpy_merged_model(H, meter_sites))
     ed.build_full_H_from_mpo()
-    np.testing.assert_allclose(ed.full_H.to_ndarray(), exact.merged_system_hamiltonian(H).toarray(), rtol=0, atol=1e-13)
+    P = _chain_in_register(H.N, meter_sites)
+    H_dense = exact.merged_system_hamiltonian(H).toarray()
+    np.testing.assert_allclose(ed.full_H.to_ndarray(), P.conj().T @ H_dense @ P, rtol=0, atol=1e-13)
+    np.testing.assert_allclose(H_dense @ P - P @ (P.conj().T @ H_dense @ P), 0, rtol=0, atol=1e-13)
 
 
 def test_lattice_models():
@@ -91,11 +124,14 @@ def test_lattice_models():
     assert abs(diff).max() == 0
 
 
-def test_initial_state():
-    """(a) Initial MPS: every system spin up (<sigma_z> = +1), every meter down (<tau_z> = -1)."""
-    psi = protocol.initial_state(models.tenpy_merged_model(models.tfim_chain(4, 1.0, 2.0)))
+@pytest.mark.parametrize("meter_sites", [(0, 1, 2, 3), (3,), (0, 2)])
+def test_initial_state(meter_sites):
+    """(a) Initial MPS: every system spin up (<sigma_z> = +1), every meter down (<tau_z> = -1); the sites without a
+    meter are qubit sites (d = 2)."""
+    psi = protocol.initial_state(models.tenpy_merged_model(models.tfim_chain(4, 1.0, 2.0), meter_sites))
+    assert [s.dim for s in psi.sites] == [4 if j in meter_sites else 2 for j in range(4)]
     np.testing.assert_allclose(psi.expectation_value("Sigmaz"), 1.0, rtol=0, atol=1e-14)
-    np.testing.assert_allclose(psi.expectation_value("Tauz"), -1.0, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(psi.expectation_value("Tauz", sites=list(meter_sites)), -1.0, rtol=0, atol=1e-14)
 
 
 @pytest.mark.parametrize(
@@ -103,13 +139,16 @@ def test_initial_state():
     [
         (models.heisenberg_chain(3, 1.0, 1.2, 0.7), (0, 1, 2), "isotropic_independent"),
         (models.tfim_chain(3, 1.0, 1.2), (2,), "fixed"),
+        (models.heisenberg_chain(3, 1.0, 1.2, 0.7), (2, 0), "isotropic_independent"),
     ],
-    ids=["xyz_all_meters", "tfim_edge_meter"],
+    ids=["xyz_all_meters", "tfim_edge_meter", "xyz_two_meters"],
 )
 def test_tenpy_collision_model_equals_dense(H, meter_sites, coupling):
     """(a) The tenpy collision model (protocol.CollisionChainModel: H_S plus on-site meter terms added by
     operator name, products like 'Sigmax Taux') equals exact.collision_hamiltonian (independent code), for a
-    meter on every site and for one meter at the chain end. Exact up to rounding (atol 1e-13)."""
+    meter on every site, one meter at the chain end and two meters (qubit sites, d = 2, elsewhere: compared
+    with the dense H_tot restricted to the uncoupled meters in |down>, a subspace H_tot does not leave).
+    Exact up to rounding (atol 1e-13)."""
     rng = np.random.default_rng(21)
     cfg = sampling.SamplingConfig(
         gamma=0.7, splitting="uniform", coupling=coupling, omega_min=0.0, omega_max=5.0, weights=(1.0, 0.5, 0.2)
@@ -120,23 +159,27 @@ def test_tenpy_collision_model_equals_dense(H, meter_sites, coupling):
     ed = ExactDiag(protocol.collision_model(H, meter_sites, omega, K))
     ed.build_full_H_from_mpo()
     dense = exact.collision_hamiltonian(exact.merged_system_hamiltonian(H), H.N, meter_sites, omega, K).toarray()
-    np.testing.assert_allclose(ed.full_H.to_ndarray(), dense, rtol=0, atol=1e-13)
+    P = _chain_in_register(H.N, meter_sites)
+    np.testing.assert_allclose(ed.full_H.to_ndarray(), P.conj().T @ dense @ P, rtol=0, atol=1e-13)
+    np.testing.assert_allclose(dense @ P - P @ (P.conj().T @ dense @ P), 0, rtol=0, atol=1e-13)
 
 
 def test_embedded_ground_state_and_dense_vector():
-    """(a) protocol.embed_system_mps puts the DMRG ground state of H_S (qubit sites) on merged sites with all
-    meters in |down>: its dense vector (protocol.mps_to_vector, same basis order as exact.py) equals
-    exact.embed_system_state of the ED ground state up to a phase (N = 4 chain of paper 1, Fig. 5, unique
-    ground state; DMRG converged to 1e-12 in energy, so the overlap is 1 within 1e-10). The initial MPS
-    equals exact.initial_state for N = 1 and 3."""
+    """(a) protocol.embed_system_mps puts the DMRG ground state of H_S (qubit sites) on the protocol chain with all
+    meters in |down>: its dense vector (protocol.mps_to_vector, same basis order as exact.py, a meter in |down> on
+    every site without one) equals exact.embed_system_state of the ED ground state up to a phase (N = 4 chain of
+    paper 1, Fig. 5, unique ground state; DMRG converged to 1e-12 in energy, so the overlap is 1 within 1e-10),
+    for meters on every site, at the chain end, and on sites 0 and 2. The initial MPS equals exact.initial_state
+    for N = 1 and 3, with meters on every site and on some sites."""
     H = models.heisenberg_chain(4, 1.0, 1.2, 0.7)
     _, psi0, _ = reference.dmrg_ground_state(H, chi_max=32, svd_min=1e-14, max_E_err=1e-13, max_sweeps=30)
-    v = protocol.mps_to_vector(protocol.embed_system_mps(psi0))
     _, V = np.linalg.eigh(exact.system_hamiltonian(H).toarray())
-    np.testing.assert_allclose(abs(np.vdot(exact.embed_system_state(V[:, 0], 4), v)), 1.0, rtol=0, atol=1e-10)
-    np.testing.assert_allclose(np.linalg.norm(v), 1.0, rtol=0, atol=1e-12)
-    for N in (1, 3):
-        np.testing.assert_array_equal(protocol.mps_to_vector(protocol.initial_state_N(N)), exact.initial_state(N))
+    for meter_sites in [(0, 1, 2, 3), (3,), (0, 2)]:
+        v = protocol.mps_to_vector(protocol.embed_system_mps(psi0, meter_sites))
+        np.testing.assert_allclose(abs(np.vdot(exact.embed_system_state(V[:, 0], 4), v)), 1.0, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(np.linalg.norm(v), 1.0, rtol=0, atol=1e-12)
+    for N, meter_sites in [(1, (0,)), (3, (0, 1, 2)), (3, (2,)), (3, (0, 2))]:
+        np.testing.assert_array_equal(protocol.mps_to_vector(protocol.initial_state_N(N, meter_sites)), exact.initial_state(N))
 
 
 def test_dense_batch_hamiltonian_equals_sparse():
@@ -763,6 +806,14 @@ TRAJECTORY_CASES = {
         10.0,
         3,
     ),
+    # meters on sites 2 and 0 only (qubit sites 1 and 3), reset in the order 2, 0; strong coupling (clicks)
+    "xyz_N4_two_meters": (
+        models.heisenberg_chain(4, 1.0, 1.2, 0.7),
+        (2, 0),
+        dict(gamma=0.8, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=10.0),
+        3.0,
+        3,
+    ),
     # N = 6 XXZ chain, independent directions, strong coupling (many meter clicks)
     "xxz_N6": (
         models.heisenberg_chain(6, 1.0, 1.0, 1.4),
@@ -786,7 +837,9 @@ TRAJECTORY_CASES = {
 def test_tebd_trajectory_equals_dense(case):
     """(h) A TEBD trajectory with the same random draws and the same measurement random numbers equals the dense
     trajectory (exact.trajectory_collision) collision by collision: the state (overlap, up to a global phase),
-    the marginal p_up of every meter before the reset, the outcomes, and <H_S>.
+    the marginal p_up of every meter before the reset, the outcomes, and <H_S>. With meters on some sites only
+    (tfim_N4_edge, xyz_N4_two_meters) the other sites are qubit sites (d = 2) and the dense state has their
+    meters in |down> (protocol.mps_to_vector).
 
     Trotter order 4, dt = 0.1/J: for t_M = 30/J the infidelity of one collision is ~1e-9 (checked against
     expm_multiply), so 1 - |<dense|tebd>| < 1e-7 and |p_up| differences < 1e-5. No truncation (chi_max = 256).
@@ -798,7 +851,7 @@ def test_tebd_trajectory_equals_dense(case):
     cfg = _protocol_config(H, scfg, meter_sites, t_M, n_coll, 1, dt=0.1, order=4)
     Hm = exact.merged_system_hamiltonian(H)
     rng_d, rng_t = np.random.default_rng(31), np.random.default_rng(31)
-    psi_d, psi_t = exact.initial_state(N), protocol.initial_state_N(N)
+    psi_d, psi_t = exact.initial_state(N), protocol.initial_state_N(N, meter_sites)
     for _ in range(n_coll):
         omega, K = sampling.draw_reset(rng_d, scfg, len(meter_sites))
         omega_t, K_t = sampling.draw_reset(rng_t, scfg, len(meter_sites))
