@@ -1,0 +1,22 @@
+# Notebook 03d, Section 3: TEBD trajectories with the seeds of the exact ones (same draws and measurement random numbers,
+# so they follow the exact trajectories until truncation makes them branch), at bond dimensions below the exact one:
+# chi_max = 4, 8, 16 and 32 at N = 6 (exact: 64; seeds of the exact trajectories computed in the notebook) and N = 8
+# (exact: 256; seeds of 03d_dense_states_N8). Recipe R1, TEBD order 4, dt = 0.2/J.
+# Records energy, entanglement, bond dimension, discarded weight and ground-state population (DMRG ground state) per collision.
+# Cost: about 2-19 s per collision at N = 8 and 1-4 s at N = 6: about 120 core-hours in total, longest task about 5 hours.
+run_name: 03d_mps_truncated
+job: mps_trajectories
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  meter_sites: all
+  recipe:
+    "6": {t_M: 21.0, gamma: 0.09523809523809523, omega_max: 6.0}
+    "8": {t_M: 34.0, gamma: 0.058823529411764705, omega_max: 6.0}
+  n_collisions: {"6": 300, "8": 800}
+  seeds: {"6": [3661, 3662], "8": [3881, 3882, 3883, 3884]}
+  initial_states: [all_up, x_polarized, neel_z]
+  chi_max_values: [4, 8, 16, 32]
+  svd_min: 1.0e-12
+  dt: 0.2
+  trotter_order: 4
+  ground_state_dmrg: {chi_max: 64, svd_min: 1.0e-12, max_E_err: 1.0e-10, max_sweeps: 30}

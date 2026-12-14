@@ -1,7 +1,7 @@
 # Notebook 03c, Section 2: Trotter error of one collision of 20/J against N and dt (order 4), from all spins up (the
-# protocol) and from all spins along x (far from eigenstates), with gamma = 2 / t_M*(N) and the window [0, 6J] of the
+# protocol, near the top of the spectrum) and from the Neel state up, down, up, ... (mid-spectrum), with gamma = 2 / t_M*(N) and the window [0, 6J] of the
 # recipe R1 (notebook 04a; t_M*(N) only sets gamma here). Reference: the dense evolution for N <= 8, TEBD with
-# dt = 0.05/J for N >= 10 (same chi_max = 256, svd_min = 1e-12). Cost: of order 10 core-hours, dominated by N = 20 along x.
+# dt = 0.05/J for N >= 10 (same chi_max = 256, svd_min = 1e-12). Cost: of order 10 core-hours, dominated by N = 20 from the Neel state.
 run_name: 03c_trotter
 job: trotter
 params:
@@ -16,7 +16,7 @@ params:
     "16": {t_M: 20.0, gamma: 0.015267175572519083, omega_max: 6.0}
     "20": {t_M: 20.0, gamma: 0.00966183574879227, omega_max: 6.0}
   N_values: [4, 6, 8, 10, 12, 16, 20]
-  initial_states: [all_up, x_polarized]
+  initial_states: [all_up, neel_z]
   dts: [0.4, 0.2, 0.1]
   dt_reference: 0.05
   dense_max_N: 8

@@ -143,10 +143,19 @@ def rate_model_run(p: dict, task: dict) -> dict:
 
 # ------------------------------------------------------------------------------------------ collision benchmark
 
-INITIAL_SYSTEM_STATES = {
-    "all_up": np.array([1.0, 0.0], dtype=complex),  # the initial state of the protocol (near an eigenstate of the XYZ chain)
-    "x_polarized": np.array([1.0, 1.0], dtype=complex) / np.sqrt(2.0),  # far from eigenstates: entanglement grows fast
-}
+def initial_vectors(init: str, N: int) -> np.ndarray:
+    """State of each system qubit, shape (N, 2) (up = 0), of the product initial states used in the runs:
+    'all_up' (the protocol; 83% of the way up the spectrum of the XYZ chain, close to an eigenstate),
+    'x_polarized' (all spins along +x; near the top of the spectrum too), 'neel_z' (up, down, up, ...; in the
+    middle of the spectrum, spread over more eigenstates: notebook 03d, Section 1)."""
+    up, down = np.array([1.0, 0.0], dtype=complex), np.array([0.0, 1.0], dtype=complex)
+    if init == "all_up":
+        return np.tile(up, (N, 1))
+    if init == "x_polarized":
+        return np.tile((up + down) / np.sqrt(2.0), (N, 1))
+    if init == "neel_z":
+        return np.array([up if j % 2 == 0 else down for j in range(N)])
+    raise ValueError(f"unknown initial state '{init}'")
 
 
 def collision_benchmark_tasks(p: dict) -> list[dict]:
@@ -182,7 +191,7 @@ def collision_benchmark_run(p: dict, task: dict) -> dict:
         omega_min=0.0,
         omega_max=float(p["omega_max"]),
     )
-    v = np.tile(INITIAL_SYSTEM_STATES[task["initial"]], (N, 1))
+    v = initial_vectors(task["initial"], N)
     rng = np.random.default_rng([int(p["seed"]), N])  # the same draws for every method and chi_max at this N
     out = {k: np.zeros(n_coll) for k in ("cpu", "trunc_err", "entropy_mid", "p_up_max")}
     out["chi"] = np.zeros(n_coll, dtype=int)
@@ -237,10 +246,10 @@ def recipe(p: dict, N: int) -> tuple[sampling.SamplingConfig, float]:
 
 
 def product_system_vector(init: str, N: int) -> np.ndarray:
-    v = INITIAL_SYSTEM_STATES[init]
-    out = v
-    for _ in range(N - 1):
-        out = np.kron(out, v)
+    v = initial_vectors(init, N)
+    out = v[0]
+    for j in range(1, N):
+        out = np.kron(out, v[j])
     return out
 
 
@@ -317,7 +326,7 @@ def trotter_run(p: dict, task: dict) -> dict:
     meter_sites = meter_sites_of(p["meter_sites"], N)
     scfg, t_M = recipe(p, N)
     omega_M, K = sampling.draw_reset(np.random.default_rng([int(p["seed"]), N]), scfg, len(meter_sites))
-    v = np.tile(INITIAL_SYSTEM_STATES[task["initial"]], (N, 1))
+    v = initial_vectors(task["initial"], N)
 
     def tebd_state(dt):
         cfg = tebd_config(p, H, scfg, meter_sites, t_M, 1, p["chi_max"], p["svd_min"], dt)
@@ -413,7 +422,7 @@ def mps_trajectories_run(p: dict, task: dict) -> dict:
     cfg = tebd_config(p, H, scfg, meter_sites, t_M, int(p["n_collisions"][str(N)]), task["chi_max"], p["svd_min"], p["dt"])
     d = p["ground_state_dmrg"]
     E0, g, _ = reference.dmrg_ground_state(H, int(d["chi_max"]), float(d["svd_min"]), float(d["max_E_err"]), int(d["max_sweeps"]))
-    psi0 = protocol.product_state_N(N, meter_sites, np.tile(INITIAL_SYSTEM_STATES[task["initial"]], (N, 1)))
+    psi0 = protocol.product_state_N(N, meter_sites, initial_vectors(task["initial"], N))
     out = protocol.run_trajectory_from(
         cfg, psi0, np.random.default_rng(task["seed"]), protocol.embed_system_mps(g, meter_sites), None, False
     )
