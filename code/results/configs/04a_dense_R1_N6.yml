@@ -1,0 +1,14 @@
+# Notebook 04a, Section 5: as 04a_dense_R1_N4.yml for N = 6 (t_M* = 21/J; rate-model crossing time 153 collisions).
+# Cost: about 0.33 s of CPU per collision (measured), 600 collisions x 1000 trajectories: about 55 core-hours.
+run_name: 04a_dense_R1_N6
+job: dense_trajectories
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  N: 6
+  meter_sites: all
+  sampling: {gamma: 0.09523809523809523, splitting: uniform, coupling: isotropic_shared, omega_min: 0.0, omega_max: 6.0}
+  t_M: 21.0
+  n_collisions: 600
+  n_trajectories: 1000
+  trajectories_per_task: 10
+  seed: 40601

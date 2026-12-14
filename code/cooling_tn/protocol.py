@@ -51,6 +51,7 @@ from .sites import (
     initial_labels,
     local_op,
     onsite_meter_hamiltonian,
+    qubit_site,
     site_embedding,
 )
 
@@ -143,6 +144,25 @@ def initial_state(model: MergedChainModel) -> MPS:
 def initial_state_N(N: int, meter_sites: tuple[int, ...]) -> MPS:
     """``initial_state`` for any N >= 1 (a single site has no tenpy chain model)."""
     return _initial_state_lat(protocol_lattice(N, meter_sites))
+
+
+def product_state_N(N: int, meter_sites: tuple[int, ...], system_states: np.ndarray) -> MPS:
+    """Product MPS with system qubit j in the state ``system_states[j]`` (shape (N, 2), up = 0) and every meter in |down>.
+
+    ``initial_state_N`` is the case system_states[j] = (1, 0). Used for other initial states of the
+    system (e.g. all spins along x) and for benchmarks; the protocol itself starts from all spins up.
+    """
+    v = np.asarray(system_states, dtype=complex)
+    if v.shape != (N, 2):
+        raise ValueError(f"system_states must have shape ({N}, 2), got {v.shape}")
+    if not np.allclose(np.linalg.norm(v, axis=1), 1.0, rtol=0, atol=1e-12):
+        raise ValueError("every system state must be normalized")
+    lat = protocol_lattice(N, meter_sites)
+    local = []
+    for j, site in enumerate(lat.mps_sites()):
+        E = site_embedding(qubit_site()) if isinstance(site, MergedSite) else np.eye(2)  # |s> -> |s>|down> on a merged site
+        local.append(E @ v[j])
+    return MPS.from_lat_product_state(lat, [local], dtype=complex)
 
 
 def embed_system_mps(psi_S: MPS, meter_sites: tuple[int, ...]) -> MPS:
@@ -271,7 +291,26 @@ def run_trajectory(
     schedule: tuple[np.ndarray, np.ndarray] | None,
     record_vectors: bool,
 ) -> dict:
-    """One stochastic trajectory of ``cfg.n_resets`` collisions (see the module docstring).
+    """One stochastic trajectory from the initial state of the protocol (all system spins up, meters down).
+
+    ``run_trajectory_from`` with psi0 = ``initial_state_N``; see there for the arguments and the returned arrays.
+    """
+    return run_trajectory_from(
+        cfg, initial_state_N(cfg.hamiltonian.N, cfg.meter_sites), rng, ground_state, schedule, record_vectors
+    )
+
+
+def run_trajectory_from(
+    cfg: ProtocolConfig,
+    psi0: MPS,
+    rng: np.random.Generator,
+    ground_state: MPS | None,
+    schedule: tuple[np.ndarray, np.ndarray] | None,
+    record_vectors: bool,
+) -> dict:
+    """One stochastic trajectory of ``cfg.n_resets`` collisions from psi0 (see the module docstring).
+
+    psi0: MPS on the protocol chain with every meter in |down> (e.g. ``product_state_N``); copied, not modified.
 
     rng: draws the parameters of each collision (if ``schedule`` is None) and the meter outcomes.
     ground_state: MPS on the protocol chain (``embed_system_mps`` with ``cfg.meter_sites``) whose
@@ -296,7 +335,9 @@ def run_trajectory(
         if omega_s.shape != (n, k) or K_s.shape != (n, k, 3, 3):
             raise ValueError(f"schedule must have shapes {(n, k)}, {(n, k, 3, 3)}, got {omega_s.shape}, {K_s.shape}")
     energy = _energy_measurer(H, cfg.meter_sites)
-    psi = initial_state_N(N, cfg.meter_sites)
+    psi = psi0.copy()
+    if psi.L != N:
+        raise ValueError(f"psi0 has {psi.L} sites, the chain has {N}")
 
     out = {
         "t": cfg.t_M * np.arange(n + 1),

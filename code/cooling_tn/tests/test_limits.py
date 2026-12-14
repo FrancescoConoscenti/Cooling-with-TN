@@ -768,6 +768,62 @@ def test_rate_model_degenerate_levels_and_conservation():
     assert np.all(P >= -1e-15)
 
 
+def test_rate_model_jump_process_average():
+    """(j) The jump processes of the rate model (rates.sample_level_trajectories) average to the level populations of
+    evolve_populations: N = 4 XYZ chain J_a = (J, 1.2J, 0.7J), gamma t_M = 2, window [0, 6J], from the all-up state.
+    4000 processes; the mean excess energy agrees within 4 standard errors at collisions 10, 50 and 200, and the
+    occupation of the ground level within 4 binomial standard errors."""
+    H = models.heisenberg_chain(4, 1.0, 1.2, 0.7)
+    m = rates.transition_rates(H, (0, 1, 2, 3), _uniform_isotropic(2.0 / 12.0, 0.0, 6.0), 12.0, 12, 12, 1e-9)
+    p0 = rates.level_populations(m, exact.all_up_system_state(4))
+    P = rates.evolve_populations(m, p0, 200)
+    lev = rates.sample_level_trajectories(m, p0, 200, 4000, np.random.default_rng(41))
+    e = (m.energies - m.energies[0])[lev]
+    for n in (10, 50, 200):
+        assert abs(e[:, n].mean() - rates.mean_excess_energy(m, P[n])) <= 4 * e[:, n].std(ddof=1) / np.sqrt(4000)
+        q = P[n, 0]
+        assert abs((lev[:, n] == 0).mean() - q) <= 4 * np.sqrt(q * (1 - q) / 4000)
+
+
+def test_product_state_mps():
+    """(a) protocol.product_state_N: system qubit j in system_states[j], meters down, on merged and qubit sites; equals
+    the dense product state (exact.embed_system_state) and, for all spins up, the initial state of the protocol."""
+    v = np.array([[1, 0], [0.6, 0.8j], [1 / np.sqrt(2), 1 / np.sqrt(2)], [0, 1]], dtype=complex)
+    psi_S = v[0]
+    for j in range(1, 4):
+        psi_S = np.kron(psi_S, v[j])
+    for meter_sites in ((0, 1, 2, 3), (1, 3)):
+        vec = protocol.mps_to_vector(protocol.product_state_N(4, meter_sites, v))
+        np.testing.assert_allclose(vec, exact.embed_system_state(psi_S, 4), atol=1e-14)
+    up = protocol.product_state_N(4, (0, 1, 2, 3), np.tile([1.0, 0.0], (4, 1)))
+    assert abs(abs(up.overlap(protocol.initial_state_N(4, (0, 1, 2, 3)))) - 1.0) < 1e-14
+
+
+def test_trajectories_from_other_initial_states():
+    """(h) exact.pure_trajectory from the all-up state reproduces exact.pure_trajectory_energies (same random stream);
+    from all spins along x, protocol.run_trajectory_from (TEBD, N = 3) follows the dense trajectory collision by
+    collision: same outcomes, energies within 1e-6 J, states overlapping to 1 - 1e-6 (system part after each reset)."""
+    H = models.heisenberg_chain(3, 1.0, 1.2, 0.7)
+    scfg = _uniform_isotropic(0.2, 0.0, 6.0)
+    up = exact.all_up_system_state(3)
+    np.testing.assert_allclose(
+        exact.pure_trajectory(H, (0, 1, 2), scfg, 10.0, 6, 77, up)["energy"],
+        exact.pure_trajectory_energies(H, (0, 1, 2), scfg, 10.0, 6, 77),
+        atol=1e-12,
+    )
+    vx = np.array([1.0, 1.0]) / np.sqrt(2.0)
+    d = exact.pure_trajectory(H, (0, 1, 2), scfg, 10.0, 6, 78, np.kron(np.kron(vx, vx), vx))
+    cfg = _protocol_config(H, scfg, (0, 1, 2), 10.0, 6, 1, dt=0.05, order=4)
+    m = protocol.run_trajectory_from(
+        cfg, protocol.product_state_N(3, (0, 1, 2), np.tile(vx, (3, 1))), np.random.default_rng(78), None, None, True
+    )
+    assert np.array_equal(m["outcomes"], d["outcomes"])
+    np.testing.assert_allclose(m["energy"] - exact.spectrum(H)[0], d["energy"], atol=1e-6)
+    cols = exact.meters_down_columns(3)
+    overlaps = np.abs(np.einsum("ni,ni->n", d["system_states"].conj(), m["vectors"][:, cols])) ** 2
+    assert np.all(overlaps > 1 - 1e-6)
+
+
 # ----------------------------------------------------------------------------------------
 # (h), (i) MPS trajectories (protocol.py) against the dense simulator
 # ----------------------------------------------------------------------------------------
