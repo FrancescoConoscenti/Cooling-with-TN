@@ -26,6 +26,7 @@ test = "pytest code/cooling_tn/tests"
 test-slow = "pytest code/cooling_tn/tests --runslow"
 lab = "jupyter lab code/simulations"
 trajectories = "python code/results/many_body_trajectories.py"
+jobs = "python code/results/run_jobs.py"
 
 [tool.pixi.dependencies]
 numpy = ">=2.5.5,<3"
