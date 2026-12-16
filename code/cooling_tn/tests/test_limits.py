@@ -10,17 +10,28 @@ Letters (a)-(j) follow the list of checks in AGENTS.md. Tests (h) and (i) need t
 trajectory engine (protocol.run_trajectory) and are skipped until it exists.
 """
 
+import itertools
 from pathlib import Path
 
 import numpy as np
 import pytest
 from cooling_tn import exact, models, protocol, rates, reference, sampling, sites
+from tenpy.algorithms import tebd
 from tenpy.algorithms.exact_diag import ExactDiag
+from tenpy.models.lattice import Chain, TrivialLattice
 
 
 def random_state(rng, dim):
     v = rng.normal(size=dim) + 1j * rng.normal(size=dim)
     return v / np.linalg.norm(v)
+
+
+def _chain_in_register(N, meter_sites):
+    """Isometry from the protocol chain (merged sites on meter_sites, qubit sites elsewhere) to the register of
+    exact.py (a meter on every site). Column = basis state of the chain in kron order of its sites; a site without
+    a meter has its meter in |down>. Built from exact.product_state, independently of sites.site_embedding."""
+    local = [sites.STATE_LABELS if j in meter_sites else ("up_down", "down_down") for j in range(N)]
+    return np.array([exact.product_state(list(labels)) for labels in itertools.product(*local)]).T
 
 
 # ----------------------------------------------------------------------------------------
@@ -52,6 +63,24 @@ def test_merged_site_operators():
         np.testing.assert_array_equal(sigma_z @ e, s_val * e)
 
 
+def test_qubit_site_and_chain_layout():
+    """(a) A site without a meter is a qubit site (d = 2) with the system Paulis of the merged site under the same
+    names and up = 0 (sigma_z|up> = +|up>); protocol_sites puts merged sites exactly on the meter sites; the
+    embedding of a qubit site into the register of exact.py is |s> -> |s>|down> (exact comparisons)."""
+    q = sites.qubit_site()
+    assert q.dim == 2 and q.state_labels[sites.QUBIT_INITIAL_LABEL] == sites.UP
+    for p in sites.AXES:
+        np.testing.assert_array_equal(q.get_op(sites.SYSTEM_OP_NAMES[p]).to_ndarray(), sites.PAULI[p])
+    layout = sites.protocol_sites(5, (4, 1))
+    assert [s.dim for s in layout] == [2, 4, 2, 2, 4]
+    assert sites.initial_labels(layout) == ["up", "up_down", "up", "up", "up_down"]
+    E = sites.site_embedding(q)
+    for s_val, label in ((sites.UP, "up_down"), (sites.DOWN, "down_down")):
+        np.testing.assert_array_equal(E[:, s_val], exact.product_state([label]))
+    with pytest.raises(ValueError):
+        sites.protocol_sites(3, (3,))
+
+
 def test_onsite_meter_hamiltonian():
     """(a) h = (omega/2) 1(x)tau_z + sum K_ab sigma_a(x)tau_b is Hermitian and matches paper 1, Eq. (24).
 
@@ -69,15 +98,21 @@ def test_onsite_meter_hamiltonian():
 
 
 @pytest.mark.parametrize("H", [models.heisenberg_chain(3, 1.0, 1.2, 0.7), models.tfim_chain(3, 1.0, 1.2)])
-def test_tenpy_merged_model_equals_dense(H):
-    """(a) The tenpy model on merged sites equals H_S (x) 1_M of the dense simulator.
+@pytest.mark.parametrize("meter_sites", [(0, 1, 2), (2,), (1,)], ids=["all_meters", "edge_meter", "middle_meter"])
+def test_tenpy_merged_model_equals_dense(H, meter_sites):
+    """(a) The tenpy model on the protocol chain equals H_S (x) 1_M of the dense simulator.
 
     Both are built from the same SpinHamiltonian by independent code (tenpy MPO vs sparse
-    kron products); equality also confirms that both use the same merged basis order.
+    kron products); equality also confirms that both use the same merged basis order. With
+    meters on some sites only, the chain has qubit sites elsewhere and equals the dense H_S
+    restricted to those meters in |down> (_chain_in_register), a subspace H_S does not leave.
     """
-    ed = ExactDiag(models.tenpy_merged_model(H))
+    ed = ExactDiag(models.tenpy_merged_model(H, meter_sites))
     ed.build_full_H_from_mpo()
-    np.testing.assert_allclose(ed.full_H.to_ndarray(), exact.merged_system_hamiltonian(H).toarray(), rtol=0, atol=1e-13)
+    P = _chain_in_register(H.N, meter_sites)
+    H_dense = exact.merged_system_hamiltonian(H).toarray()
+    np.testing.assert_allclose(ed.full_H.to_ndarray(), P.conj().T @ H_dense @ P, rtol=0, atol=1e-13)
+    np.testing.assert_allclose(H_dense @ P - P @ (P.conj().T @ H_dense @ P), 0, rtol=0, atol=1e-13)
 
 
 def test_lattice_models():
@@ -91,11 +126,103 @@ def test_lattice_models():
     assert abs(diff).max() == 0
 
 
-def test_initial_state():
-    """(a) Initial MPS: every system spin up (<sigma_z> = +1), every meter down (<tau_z> = -1)."""
-    psi = protocol.initial_state(models.tenpy_merged_model(models.tfim_chain(4, 1.0, 2.0)))
+@pytest.mark.parametrize("meter_sites", [(0, 1, 2, 3), (3,), (0, 2)])
+def test_initial_state(meter_sites):
+    """(a) Initial MPS: every system spin up (<sigma_z> = +1), every meter down (<tau_z> = -1); the sites without a
+    meter are qubit sites (d = 2)."""
+    psi = protocol.initial_state(models.tenpy_merged_model(models.tfim_chain(4, 1.0, 2.0), meter_sites))
+    assert [s.dim for s in psi.sites] == [4 if j in meter_sites else 2 for j in range(4)]
     np.testing.assert_allclose(psi.expectation_value("Sigmaz"), 1.0, rtol=0, atol=1e-14)
-    np.testing.assert_allclose(psi.expectation_value("Tauz"), -1.0, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(psi.expectation_value("Tauz", sites=list(meter_sites)), -1.0, rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize(
+    "H, meter_sites, coupling",
+    [
+        (models.heisenberg_chain(3, 1.0, 1.2, 0.7), (0, 1, 2), "isotropic_independent"),
+        (models.tfim_chain(3, 1.0, 1.2), (2,), "fixed"),
+        (models.heisenberg_chain(3, 1.0, 1.2, 0.7), (2, 0), "isotropic_independent"),
+    ],
+    ids=["xyz_all_meters", "tfim_edge_meter", "xyz_two_meters"],
+)
+def test_tenpy_collision_model_equals_dense(H, meter_sites, coupling):
+    """(a) The tenpy collision model (protocol.CollisionChainModel: H_S plus on-site meter terms added by
+    operator name, products like 'Sigmax Taux') equals exact.collision_hamiltonian (independent code), for a
+    meter on every site, one meter at the chain end and two meters (qubit sites, d = 2, elsewhere: compared
+    with the dense H_tot restricted to the uncoupled meters in |down>, a subspace H_tot does not leave).
+    Exact up to rounding (atol 1e-13)."""
+    rng = np.random.default_rng(21)
+    cfg = sampling.SamplingConfig(
+        gamma=0.7, splitting="uniform", coupling=coupling, omega_min=0.0, omega_max=5.0, weights=(1.0, 0.5, 0.2)
+    )
+    omega, K = sampling.draw_reset(rng, cfg, len(meter_sites))
+    if coupling == "fixed":  # make every entry of K non-zero, so that all nine operator products are tested
+        K = K + 0.1 * rng.normal(size=K.shape)
+    ed = ExactDiag(protocol.collision_model(H, meter_sites, omega, K))
+    ed.build_full_H_from_mpo()
+    dense = exact.collision_hamiltonian(exact.merged_system_hamiltonian(H), H.N, meter_sites, omega, K).toarray()
+    P = _chain_in_register(H.N, meter_sites)
+    np.testing.assert_allclose(ed.full_H.to_ndarray(), P.conj().T @ dense @ P, rtol=0, atol=1e-13)
+    np.testing.assert_allclose(dense @ P - P @ (P.conj().T @ dense @ P), 0, rtol=0, atol=1e-13)
+
+
+class _OneCellCollisionModel(protocol.CollisionChainModel):
+    """protocol.CollisionChainModel on a one-cell TrivialLattice, the lattice of the protocol chain with meters on
+    some sites only; used to compare it with the Chain that protocol_lattice returns for a meter on every site."""
+
+    def init_lattice(self, model_params):
+        site_list = sites.protocol_sites(model_params["hamiltonian"].N, tuple(model_params["meter_sites"]))
+        return TrivialLattice(site_list, bc="open", bc_MPS="finite")
+
+
+def test_all_meter_chain_equals_one_cell_lattice():
+    """(a) With a meter on every site the protocol chain is a tenpy Chain, otherwise a one-cell TrivialLattice
+    (models.protocol_lattice). The two differ only in tenpy's lattice labels: for the collision Hamiltonian of the
+    N = 4 XYZ chain with a meter on every site, both lattices give the same sites, the same bond Hamiltonians and
+    MPO (exact), and the same state after TEBD (order 2, dt = 0.1/J, 20 steps, no truncation), within rounding."""
+    H = models.heisenberg_chain(4, 1.0, 1.2, 0.7)
+    meter_sites = (0, 1, 2, 3)
+    assert isinstance(models.protocol_lattice(4, meter_sites), Chain)
+    assert isinstance(models.protocol_lattice(4, (3,)), TrivialLattice)
+    rng = np.random.default_rng(8)
+    cfg = sampling.SamplingConfig(gamma=0.7, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=5.0)
+    omega, K = sampling.draw_reset(rng, cfg, len(meter_sites))
+    params = {"hamiltonian": H, "meter_sites": meter_sites, "omega_M": omega, "K": K}
+    m_chain, m_cell = protocol.CollisionChainModel(params), _OneCellCollisionModel(params)
+    assert isinstance(m_chain.lat, Chain) and isinstance(m_cell.lat, TrivialLattice)
+    assert [s.dim for s in m_chain.lat.mps_sites()] == [s.dim for s in m_cell.lat.mps_sites()] == [4] * 4
+    for i in range(1, H.N):  # H_bond[i] acts on sites (i-1, i); H_bond[0] is None for a finite chain
+        np.testing.assert_array_equal(m_chain.H_bond[i].to_ndarray(), m_cell.H_bond[i].to_ndarray())
+    eds = [ExactDiag(m) for m in (m_chain, m_cell)]
+    for ed in eds:
+        ed.build_full_H_from_mpo()
+    np.testing.assert_array_equal(eds[0].full_H.to_ndarray(), eds[1].full_H.to_ndarray())
+    options = {"order": 2, "dt": 0.1, "N_steps": 20, "trunc_params": {"chi_max": 256, "svd_min": 1e-14}}
+    vectors = []
+    for m in (m_chain, m_cell):
+        psi = protocol.initial_state(m)
+        tebd.TEBDEngine(psi, m, options).run()
+        vectors.append(protocol.mps_to_vector(psi))
+    np.testing.assert_allclose(vectors[0], vectors[1], rtol=0, atol=1e-13)
+    assert np.linalg.norm(vectors[0] - protocol.mps_to_vector(protocol.initial_state(m_chain))) > 0.1  # the state did evolve
+
+
+def test_embedded_ground_state_and_dense_vector():
+    """(a) protocol.embed_system_mps puts the DMRG ground state of H_S (qubit sites) on the protocol chain with all
+    meters in |down>: its dense vector (protocol.mps_to_vector, same basis order as exact.py, a meter in |down> on
+    every site without one) equals exact.embed_system_state of the ED ground state up to a phase (N = 4 chain of
+    paper 1, Fig. 5, unique ground state; DMRG converged to 1e-12 in energy, so the overlap is 1 within 1e-10),
+    for meters on every site, at the chain end, and on sites 0 and 2. The initial MPS equals exact.initial_state
+    for N = 1 and 3, with meters on every site and on some sites."""
+    H = models.heisenberg_chain(4, 1.0, 1.2, 0.7)
+    _, psi0, _ = reference.dmrg_ground_state(H, chi_max=32, svd_min=1e-14, max_E_err=1e-13, max_sweeps=30)
+    _, V = np.linalg.eigh(exact.system_hamiltonian(H).toarray())
+    for meter_sites in [(0, 1, 2, 3), (3,), (0, 2)]:
+        v = protocol.mps_to_vector(protocol.embed_system_mps(psi0, meter_sites))
+        np.testing.assert_allclose(abs(np.vdot(exact.embed_system_state(V[:, 0], 4), v)), 1.0, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(np.linalg.norm(v), 1.0, rtol=0, atol=1e-12)
+    for N, meter_sites in [(1, (0,)), (3, (0, 1, 2)), (3, (2,)), (3, (0, 2))]:
+        np.testing.assert_array_equal(protocol.mps_to_vector(protocol.initial_state_N(N, meter_sites)), exact.initial_state(N))
 
 
 def test_dense_batch_hamiltonian_equals_sparse():
@@ -684,32 +811,254 @@ def test_rate_model_degenerate_levels_and_conservation():
     assert np.all(P >= -1e-15)
 
 
+def test_rate_model_jump_process_average():
+    """(j) The jump processes of the rate model (rates.sample_level_trajectories) average to the level populations of
+    evolve_populations: N = 4 XYZ chain J_a = (J, 1.2J, 0.7J), gamma t_M = 2, window [0, 6J], from the all-up state.
+    4000 processes; the mean excess energy agrees within 4 standard errors at collisions 10, 50 and 200, and the
+    occupation of the ground level within 4 binomial standard errors."""
+    H = models.heisenberg_chain(4, 1.0, 1.2, 0.7)
+    m = rates.transition_rates(H, (0, 1, 2, 3), _uniform_isotropic(2.0 / 12.0, 0.0, 6.0), 12.0, 12, 12, 1e-9)
+    p0 = rates.level_populations(m, exact.all_up_system_state(4))
+    P = rates.evolve_populations(m, p0, 200)
+    lev = rates.sample_level_trajectories(m, p0, 200, 4000, np.random.default_rng(41))
+    e = (m.energies - m.energies[0])[lev]
+    for n in (10, 50, 200):
+        assert abs(e[:, n].mean() - rates.mean_excess_energy(m, P[n])) <= 4 * e[:, n].std(ddof=1) / np.sqrt(4000)
+        q = P[n, 0]
+        assert abs((lev[:, n] == 0).mean() - q) <= 4 * np.sqrt(q * (1 - q) / 4000)
+
+
+def test_product_state_mps():
+    """(a) protocol.product_state_N: system qubit j in system_states[j], meters down, on merged and qubit sites; equals
+    the dense product state (exact.embed_system_state) and, for all spins up, the initial state of the protocol."""
+    v = np.array([[1, 0], [0.6, 0.8j], [1 / np.sqrt(2), 1 / np.sqrt(2)], [0, 1]], dtype=complex)
+    psi_S = v[0]
+    for j in range(1, 4):
+        psi_S = np.kron(psi_S, v[j])
+    for meter_sites in ((0, 1, 2, 3), (1, 3)):
+        vec = protocol.mps_to_vector(protocol.product_state_N(4, meter_sites, v))
+        np.testing.assert_allclose(vec, exact.embed_system_state(psi_S, 4), atol=1e-14)
+    up = protocol.product_state_N(4, (0, 1, 2, 3), np.tile([1.0, 0.0], (4, 1)))
+    assert abs(abs(up.overlap(protocol.initial_state_N(4, (0, 1, 2, 3)))) - 1.0) < 1e-14
+
+
+def test_trajectories_from_other_initial_states():
+    """(h) exact.pure_trajectory from the all-up state reproduces exact.pure_trajectory_energies (same random stream);
+    from all spins along x, protocol.run_trajectory_from (TEBD, N = 3) follows the dense trajectory collision by
+    collision: same outcomes, energies within 1e-6 J, states overlapping to 1 - 1e-6 (system part after each reset)."""
+    H = models.heisenberg_chain(3, 1.0, 1.2, 0.7)
+    scfg = _uniform_isotropic(0.2, 0.0, 6.0)
+    up = exact.all_up_system_state(3)
+    np.testing.assert_allclose(
+        exact.pure_trajectory(H, (0, 1, 2), scfg, 10.0, 6, 77, up)["energy"],
+        exact.pure_trajectory_energies(H, (0, 1, 2), scfg, 10.0, 6, 77),
+        atol=1e-12,
+    )
+    vx = np.array([1.0, 1.0]) / np.sqrt(2.0)
+    d = exact.pure_trajectory(H, (0, 1, 2), scfg, 10.0, 6, 78, np.kron(np.kron(vx, vx), vx))
+    cfg = _protocol_config(H, scfg, (0, 1, 2), 10.0, 6, 1, dt=0.05, order=4)
+    m = protocol.run_trajectory_from(
+        cfg, protocol.product_state_N(3, (0, 1, 2), np.tile(vx, (3, 1))), np.random.default_rng(78), None, None, True
+    )
+    assert np.array_equal(m["outcomes"], d["outcomes"])
+    np.testing.assert_allclose(m["energy"] - exact.spectrum(H)[0], d["energy"], atol=1e-6)
+    cols = exact.meters_down_columns(3)
+    overlaps = np.abs(np.einsum("ni,ni->n", d["system_states"].conj(), m["vectors"][:, cols])) ** 2
+    assert np.all(overlaps > 1 - 1e-6)
+
+
 # ----------------------------------------------------------------------------------------
-# (h), (i) need the TEBD trajectory engine
+# (h), (i) MPS trajectories (protocol.py) against the dense simulator
 # ----------------------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory (TEBD engine not written yet)")
-def test_tebd_trajectory_equals_dense():
-    """(h) A TEBD trajectory with fixed random draws equals exact.trajectory_collision for N <= 6
-    (same draws, same measurement random numbers), within Trotter (dt^2 at order 2) and truncation errors."""
+def _protocol_config(H, scfg, meter_sites, t_M, n_resets, n_traj, dt, order):
+    return protocol.ProtocolConfig(
+        hamiltonian=H,
+        sampling=scfg,
+        meter_sites=meter_sites,
+        t_M=t_M,
+        n_resets=n_resets,
+        n_traj=n_traj,
+        seed=0,
+        chi_max=256,  # above 4**(N/2) for N <= 6: no truncation, only the Trotter error is tested
+        svd_min=1e-14,
+        dt=dt,
+        trotter_order=order,
+    )
 
 
-@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory (TEBD engine not written yet)")
+TRAJECTORY_CASES = {
+    # N = 3 chain of the reference implementation: XYZ, one meter per site, shared direction, t_M = 30
+    "ref_N3": (
+        models.heisenberg_chain(3, 1.0, 1.2, 0.7),
+        (0, 1, 2),
+        dict(gamma=0.08, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=10.0),
+        30.0,
+        2,
+    ),
+    # paper 2 layout: TFIM with one meter at the chain end, fixed coupling
+    "tfim_N4_edge": (
+        models.tfim_chain(4, 1.0, 0.7),
+        (3,),
+        dict(gamma=0.3, splitting="uniform", coupling="fixed", omega_min=0.0, omega_max=8.0, weights=(1.0, 1.0, 0.0)),
+        10.0,
+        3,
+    ),
+    # meters on sites 2 and 0 only (qubit sites 1 and 3), reset in the order 2, 0; strong coupling (clicks)
+    "xyz_N4_two_meters": (
+        models.heisenberg_chain(4, 1.0, 1.2, 0.7),
+        (2, 0),
+        dict(gamma=0.8, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=10.0),
+        3.0,
+        3,
+    ),
+    # N = 6 XXZ chain, independent directions, strong coupling (many meter clicks)
+    "xxz_N6": (
+        models.heisenberg_chain(6, 1.0, 1.0, 1.4),
+        (0, 1, 2, 3, 4, 5),
+        dict(gamma=0.8, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=10.0),
+        2.0,
+        2,
+    ),
+    # single qubit (N = 1: exact on-site unitary, no TEBD)
+    "qubit": (
+        models.single_qubit(1.0),
+        (0,),
+        dict(gamma=0.3, splitting="uniform", coupling="isotropic_shared", omega_min=0.1, omega_max=3.0),
+        10.0,
+        20,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(TRAJECTORY_CASES))
+def test_tebd_trajectory_equals_dense(case):
+    """(h) A TEBD trajectory with the same random draws and the same measurement random numbers equals the dense
+    trajectory (exact.trajectory_collision) collision by collision: the state (overlap, up to a global phase),
+    the marginal p_up of every meter before the reset, the outcomes, and <H_S>. With meters on some sites only
+    (tfim_N4_edge, xyz_N4_two_meters) the other sites are qubit sites (d = 2) and the dense state has their
+    meters in |down> (protocol.mps_to_vector).
+
+    Trotter order 4, dt = 0.1/J: for t_M = 30/J the infidelity of one collision is ~1e-9 (checked against
+    expm_multiply), so 1 - |<dense|tebd>| < 1e-7 and |p_up| differences < 1e-5. No truncation (chi_max = 256).
+    run_trajectory with the same seed reproduces exact.pure_trajectory_energies (same random stream) within 1e-5.
+    """
+    H, meter_sites, sdict, t_M, n_coll = TRAJECTORY_CASES[case]
+    N = H.N
+    scfg = sampling.SamplingConfig(**sdict)
+    cfg = _protocol_config(H, scfg, meter_sites, t_M, n_coll, 1, dt=0.1, order=4)
+    Hm = exact.merged_system_hamiltonian(H)
+    rng_d, rng_t = np.random.default_rng(31), np.random.default_rng(31)
+    psi_d, psi_t = exact.initial_state(N), protocol.initial_state_N(N, meter_sites)
+    for _ in range(n_coll):
+        omega, K = sampling.draw_reset(rng_d, scfg, len(meter_sites))
+        omega_t, K_t = sampling.draw_reset(rng_t, scfg, len(meter_sites))
+        H_tot = exact.collision_hamiltonian(Hm, N, meter_sites, omega, K)
+        evolved = exact.evolve(H_tot, psi_d, t_M)
+        p_up_d = exact.meter_up_probabilities(evolved, N, meter_sites)
+        psi_d, out_d = exact.measure_and_reset_meters(evolved, N, meter_sites, rng_d)
+        protocol.evolve_collision(psi_t, H, cfg, omega_t, K_t)
+        p_up_t, out_t = protocol.measure_and_reset(psi_t, meter_sites, rng_t, cfg.svd_min)
+        np.testing.assert_allclose(p_up_t, p_up_d, rtol=0, atol=1e-5)
+        np.testing.assert_array_equal(out_t, out_d)
+        assert 1 - abs(np.vdot(psi_d, protocol.mps_to_vector(psi_t))) < 1e-7
+        # after the reset the meters are in a product state: the bond dimension is at most the Schmidt rank of a
+        # state of N qubits, min(2**l, 2**(N - l)) across the cut after l sites (the zero Schmidt values are dropped)
+        assert all(psi_t.chi[b] <= min(2 ** (b + 1), 2 ** (N - b - 1)) for b in range(N - 1))
+    if case == "tfim_N4_edge":  # the full loop, with its own random stream, on the cheapest many-body case
+        res = protocol.run_trajectory(cfg, np.random.default_rng(5), None, None, False)
+        E_d = exact.pure_trajectory_energies(H, meter_sites, scfg, t_M, n_coll, 5)
+        np.testing.assert_allclose(res["energy"] - exact.spectrum(H)[0], E_d, rtol=0, atol=1e-5)
+        assert np.all(res["trunc_err"] < 1e-20) and np.all(res["chi"] <= 4 ** (N // 2))
+
+
+def _mean_and_se(x):
+    x = np.asarray(x)
+    return x.mean(axis=0), x.std(axis=0, ddof=1) / np.sqrt(x.shape[0])
+
+
+def test_trajectory_average_equals_channel_of_schedule():
+    """(h) For one fixed schedule (protocol.run_trajectory with a given schedule, rng for the outcomes only), the
+    average of <H_S> over the meter outcomes equals Tr[H_S rho_S(n)] of the exact channel evolution of the same
+    schedule (exact.channel_trajectory, the procedure of the reference implementation). N = 2, 3 collisions,
+    strong coupling (many clicks), 120 trajectories; tolerance 5 standard errors. Trotter order 4, dt = 0.25/J
+    (bias ~1e-4, far below the statistical error ~1e-2)."""
+    H = models.heisenberg_chain(2, 1.0, 1.2, 0.7)
+    scfg = sampling.SamplingConfig(gamma=0.5, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=6.0)
+    n_coll, t_M, n_traj = 3, 3.0, 120
+    cfg = _protocol_config(H, scfg, (0, 1), t_M, n_coll, n_traj, dt=0.25, order=4)
+    schedule = sampling.draw_schedule(np.random.default_rng(41), scfg, 2, n_coll)
+    rho0 = np.zeros((4, 4), dtype=complex)
+    rho0[0, 0] = 1.0
+    rhos = exact.channel_trajectory(H, (0, 1), *schedule, t_M, rho0, chunk_size=n_coll)
+    E_exact = np.einsum("nij,ji->n", rhos, exact.system_hamiltonian(H).toarray()).real
+    E = [protocol.run_trajectory(cfg, r, None, schedule, False)["energy"] for r in sampling.trajectory_rngs(42, n_traj)]
+    mean, se = _mean_and_se(E)
+    assert np.all(np.abs(mean - E_exact) <= 5 * se + 1e-12)
+    assert np.any(np.abs(mean - E_exact[0]) > 10 * se[1:].max())  # the energy does change: the check is not empty
+
+
 def test_trajectory_average_equals_averaged_map():
-    """(h) The average over trajectories equals the averaged channel of exact.py (paper 1, Eq. 5)
-    for N <= 4, within statistical error bars."""
+    """(h) Trajectories with independent draws and outcomes (protocol.run_trajectory) average to the averaged map
+    of paper 1, Eq. 5: <H_S>(n) = Tr[H_S Vbar^n(rho0)], with Vbar from 4096 scrambled-Sobol parameter samples
+    (exact.sample_averaged_maps; its error is far below the trajectory error). N = 2, 2 collisions, 200
+    trajectories; tolerance 5 standard errors. Trotter order 4, dt = 0.25/J."""
+    H = models.heisenberg_chain(2, 1.0, 1.2, 0.7)
+    scfg = sampling.SamplingConfig(gamma=0.5, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=6.0)
+    n_coll, t_M, n_traj = 2, 3.0, 200
+    cfg = _protocol_config(H, scfg, (0, 1), t_M, n_coll, n_traj, dt=0.25, order=4)
+    u = sampling.sobol_unit_samples(sampling.unit_dimension(scfg, 2), 12, seed=43)
+    omega_q, K_q = sampling.reset_parameters_from_unit(u, scfg, 2)
+    S = exact.sample_averaged_maps(H, (0, 1), omega_q, K_q, [t_M], chunk_size=1024)[0]
+    Hs = exact.system_hamiltonian(H).toarray()
+    vec = np.zeros(16, dtype=complex)
+    vec[0] = 1.0
+    E_map = []
+    for _ in range(n_coll + 1):
+        E_map.append(np.trace(Hs @ vec.reshape(4, 4)).real)
+        vec = S @ vec
+    E = [protocol.run_trajectory(cfg, r, None, None, False)["energy"] for r in sampling.trajectory_rngs(44, n_traj)]
+    mean, se = _mean_and_se(E)
+    assert np.all(np.abs(mean - np.array(E_map)) <= 5 * se + 1e-12)
 
 
-@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory (TEBD engine not written yet)")
+@pytest.mark.slow
 def test_tebd_reproduces_reference_implementation():
-    """(i) TEBD trajectories, averaged over many schedules, reproduce the mean energy of the reference
-    implementation (code/reference/, N = 3 XYZ chain, gamma = 0.08, t_M = 30, omega_M uniform on [0, 10],
-    400 collisions) within statistical errors."""
+    """(i) TEBD trajectories reproduce the mean energy of the procedure of the reference implementation
+    (code/reference/; N = 3 XYZ chain, gamma = 0.08, t_M = 30, omega_M uniform on [0, 10], shared direction),
+    which exact.schedule_excess_energies reproduces exactly (test d). Shortened run: 10 collisions, 32 TEBD
+    trajectories (order 4, dt = 0.2/J) against 2000 dense schedules; tolerance 4 combined standard errors at
+    collisions 5 and 10. About 15 minutes on one core (run with --runslow)."""
+    H = models.heisenberg_chain(3, 1.0, 1.2, 0.7)
+    scfg = sampling.SamplingConfig(gamma=0.08, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=10.0)
+    n_coll, t_M = 10, 30.0
+    cfg = _protocol_config(H, scfg, (0, 1, 2), t_M, n_coll, 32, dt=0.2, order=4)
+    E0 = exact.spectrum(H)[0]
+    E_t = [protocol.run_trajectory(cfg, r, None, None, False)["energy"] - E0 for r in sampling.trajectory_rngs(51, cfg.n_traj)]
+    rng = np.random.default_rng(52)
+    E_d = [exact.schedule_excess_energies(H, (0, 1, 2), scfg, t_M, n_coll, rng, chunk_size=n_coll) for _ in range(2000)]
+    (m_t, se_t), (m_d, se_d) = _mean_and_se(E_t), _mean_and_se(E_d)
+    for n in (5, 10):
+        assert abs(m_t[n] - m_d[n]) <= 4 * np.hypot(se_t[n], se_d[n])
 
 
-@pytest.mark.skip(reason="TODO: needs protocol.run_trajectory (TEBD engine not written yet)")
+@pytest.mark.slow
 def test_tebd_reproduces_dense_cascade():
-    """(i) N = 4 chain J_a = (J, 1.2J, 0.7J), gamma = 0.04 Delta, t_M = 30/J, omega_M uniform on [0, E_max - E0]:
-    the TEBD trajectory average follows the dense schedule average (exact.schedule_observables, notebook 02)
-    within statistical errors."""
+    """(i) N = 4 chain J_a = (J, 1.2J, 0.7J), gamma = 0.04 Delta, t_M = 30/J, omega_M uniform on [0, E_max - E0]
+    (notebook 02, Section 2): the TEBD trajectory average follows the dense schedule average
+    (exact.schedule_excess_energies) within 4 combined standard errors at collisions 10 and 20. 16 TEBD
+    trajectories (order 4, dt = 0.2/J) against 400 dense schedules. About 20 minutes on one core (--runslow)."""
+    H = models.heisenberg_chain(4, 1.0, 1.2, 0.7)
+    E = exact.spectrum(H)
+    gap = E[E > E[0] + 1e-9][0] - E[0]
+    scfg = sampling.SamplingConfig(
+        gamma=0.04 * gap, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=E[-1] - E[0]
+    )
+    n_coll, t_M = 20, 30.0
+    cfg = _protocol_config(H, scfg, (0, 1, 2, 3), t_M, n_coll, 16, dt=0.2, order=4)
+    E_t = [protocol.run_trajectory(cfg, r, None, None, False)["energy"] - E[0] for r in sampling.trajectory_rngs(61, cfg.n_traj)]
+    E_d = [exact.schedule_excess_energies(H, (0, 1, 2, 3), scfg, t_M, n_coll, s, chunk_size=n_coll) for s in range(400)]
+    (m_t, se_t), (m_d, se_d) = _mean_and_se(E_t), _mean_and_se(E_d)
+    for n in (10, 20):
+        assert abs(m_t[n] - m_d[n]) <= 4 * np.hypot(se_t[n], se_d[n])

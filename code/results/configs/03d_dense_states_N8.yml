@@ -1,0 +1,16 @@
+# Notebook 03d, Section 2: exact pure-state trajectories at N = 8 that keep the system state after every reset, recipe R1
+# of notebook 04a (t_M = 34/J, gamma = 2 / t_M, omega_M uniform on [0, 6J], a meter on every site), from all spins up and
+# from all spins along x and from the Neel state along z, 4 seeds each, 800 collisions (about 3 times the crossing time of
+# the mean, 266 collisions).
+# Cost: about 34 s of CPU per collision: about 7.5 hours per trajectory, 90 core-hours in total.
+run_name: 03d_dense_states_N8
+job: dense_states
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  meter_sites: all
+  recipe: {"8": {t_M: 34.0, gamma: 0.058823529411764705, omega_max: 6.0}}
+  n_collisions: {"8": 800}
+  seeds: {"8": [3881, 3882, 3883, 3884]}
+  initial_states: [all_up, x_polarized, neel_z]
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 12, mem_per_cpu: 3G, time: "24:00:00"}

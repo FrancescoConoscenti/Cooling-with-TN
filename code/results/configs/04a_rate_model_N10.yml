@@ -1,0 +1,18 @@
+# Notebook 04a, Section 4: the rate model at N = 10 (1024 levels; about 15 minutes of CPU per recipe),
+# for the recipe R1 (t_M* = 49/J extrapolated from N = 4-8, gamma = 2 / t_M, omega_M on [0, 6J]) and
+# the recipe R0 (gamma = 0.04 Delta_10, t_M = 30/J, omega_M on [0, E_max - E0]). The notebook checks
+# that R1 keeps the stationary energy below eta c Delta_10.
+run_name: 04a_rate_model_N10
+job: rate_model
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  quadrature: {n_theta: 12, n_phi: 12}
+  degeneracy_tol: 1.0e-9
+  n_collisions: 20000
+  recipes:
+    - {name: N10_R1, N: 10, meter_sites: all, t_M: 49.0,
+       sampling: {gamma: 0.04081632653061224, splitting: uniform, coupling: isotropic_shared, omega_min: 0.0, omega_max: 6.0}}
+    - {name: N10_R0, N: 10, meter_sites: all, t_M: 30.0,
+       sampling: {gamma: 0.038901732574564106, splitting: uniform, coupling: isotropic_shared, omega_min: 0.0, omega_max: 27.700975981746105}}
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 2, mem_per_cpu: 8G, time: "04:00:00"}

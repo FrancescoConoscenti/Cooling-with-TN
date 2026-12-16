@@ -524,13 +524,10 @@ def schedule_states(
     the unconditional channel (no measurement outcome is sampled). Returns shape
     (n_coll + 1, 2**N, 2**N); entry 0 is the initial state.
     """
-    from .sampling import draw_reset
+    from .sampling import draw_schedule
 
     rng = np.random.default_rng(seed)
-    k = len(meter_sites)
-    draws = [draw_reset(rng, cfg, k) for _ in range(n_coll)]
-    omega = np.array([o for o, _ in draws])
-    K = np.array([kk for _, kk in draws])
+    omega, K = draw_schedule(rng, cfg, len(meter_sites), n_coll)
     d = 2**H.N
     rho0 = np.zeros((d, d), dtype=complex)
     rho0[0, 0] = 1.0  # all system spins up
@@ -642,6 +639,46 @@ def pure_trajectory_energies(
         psi, _ = trajectory_collision(psi, Hm, N, meter_sites, omega, K, t_M, rng)
         energies.append(expectation(Hm, psi) - E0)
     return np.array(energies)
+
+
+def pure_trajectory(
+    H: SpinHamiltonian,
+    meter_sites: Sequence[int],
+    cfg: SamplingConfig,
+    t_M: float,
+    n_coll: int,
+    seed: int | np.random.SeedSequence,
+    psi0_system: np.ndarray,
+) -> dict:
+    """One pure-state trajectory from the system state psi0_system (vector on the system register; meters down).
+
+    Same random stream as ``pure_trajectory_energies`` (draws of a collision, then one number per meter), which is
+    the case psi0_system = all spins up. Returns 'energy' <H_S> - E0 (n_coll + 1), 'system_states' after each reset
+    (n_coll + 1, 2**N; after a reset the meters are down, so the system state is pure) and 'outcomes' (n_coll, k).
+    """
+    from .sampling import draw_reset
+
+    rng = np.random.default_rng(seed)
+    N = H.N
+    psi0_system = np.asarray(psi0_system, dtype=complex)
+    if psi0_system.shape != (2**N,) or abs(np.linalg.norm(psi0_system) - 1.0) > 1e-12:
+        raise ValueError("psi0_system must be a normalized vector of length 2**N")
+    Hm = merged_system_hamiltonian(H)
+    E0 = np.linalg.eigvalsh(system_hamiltonian(H).toarray())[0]
+    cols = meters_down_columns(N)
+    psi = embed_system_state(psi0_system, N)
+    energies, states, outcomes = [expectation(Hm, psi) - E0], [psi[cols]], []
+    for _ in range(n_coll):
+        omega, K = draw_reset(rng, cfg, len(meter_sites))
+        psi, out = trajectory_collision(psi, Hm, N, meter_sites, omega, K, t_M, rng)
+        energies.append(expectation(Hm, psi) - E0)
+        states.append(psi[cols])
+        outcomes.append(out)
+    return {
+        "energy": np.array(energies),
+        "system_states": np.array(states),
+        "outcomes": np.array(outcomes, dtype=int).reshape(n_coll, len(meter_sites)),
+    }
 
 
 # ----------------------------------------------------------------------------------------

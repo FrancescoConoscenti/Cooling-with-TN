@@ -1,0 +1,28 @@
+# Notebook 04b, Section 3: CPU time, bond dimension, entanglement and discarded weight of 3 collisions of duration
+# t_bench = 20/J, for N = 4-20, with TEBD on the MPS (order 4, dt = 0.2/J, svd_min = 1e-10, chi_max = 16-256) and,
+# for N <= 10, with the dense simulator. Two product initial states: all spins up (the protocol, near the top of the spectrum
+# and close to an eigenstate) and the Neel state along z (mid-spectrum, spread over more eigenstates, so the entanglement
+# grows faster: a higher estimate of the cost at a given chi_max).
+# gamma = kappa / t_M*(N) and the window [0, 6J] of the recipe R1 of notebook 04a; t_M*(N) for N >= 12 is the
+# extrapolation of notebook 04a (only gamma depends on it). Cost: of order 20 core-hours, longest task about 2-3 hours
+# (N = 20, chi_max = 256).
+run_name: 04b_collision_benchmark
+job: collision_benchmark
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  meter_sites: all
+  kappa: 2.0
+  omega_max: 6.0
+  t_M_star: {"4": 11.0, "6": 21.0, "8": 34.0, "10": 49.0, "12": 74.0, "16": 131.0, "20": 207.0}
+  N_values: [4, 6, 8, 10, 12, 16, 20]
+  initial_states: [all_up, neel_z]
+  chi_max_values: [16, 32, 64, 128, 256]
+  dense_max_N: 10
+  n_collisions: 3
+  t_bench: 20.0
+  dt: 0.2
+  trotter_order: 4
+  svd_min: 1.0e-10
+  seed: 4201
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 24, mem_per_cpu: 4G, time: "24:00:00"}

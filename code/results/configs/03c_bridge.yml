@@ -1,0 +1,26 @@
+# Notebook 03c, Section 1: the same trajectories (same seeds, hence the same draws and measurement random numbers) with
+# the dense simulator and with TEBD at several truncations, recipe R1 of notebook 04a (a meter on every site, omega_M
+# uniform on [0, 6J], gamma = 2 / t_M, t_M = 21/J at N = 6 and 34/J at N = 8), TEBD order 4, dt = 0.2/J.
+# 16 seeds per N; N = 6: 40 collisions, chi_max = 64 (no truncation), 16, 8; N = 8: 20 collisions, chi_max = 256
+# (no truncation), 256 with svd_min = 1e-8, 64, 32, 16. Cost: about 2 core-hours (N = 6) + 15 core-hours (N = 8);
+# one task (one seed) takes up to about 1 hour.
+run_name: 03c_bridge
+job: bridge
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  meter_sites: all
+  recipe:
+    "6": {t_M: 21.0, gamma: 0.09523809523809523, omega_max: 6.0}
+    "8": {t_M: 34.0, gamma: 0.058823529411764705, omega_max: 6.0}
+  n_collisions: {"6": 40, "8": 20}
+  seeds:
+    "6": [3601, 3602, 3603, 3604, 3605, 3606, 3607, 3608, 3609, 3610, 3611, 3612, 3613, 3614, 3615, 3616]
+    "8": [3801, 3802, 3803, 3804, 3805, 3806, 3807, 3808, 3809, 3810, 3811, 3812, 3813, 3814, 3815, 3816]
+  runs:
+    "6": [{chi_max: 64, svd_min: 1.0e-12}, {chi_max: 16, svd_min: 1.0e-12}, {chi_max: 8, svd_min: 1.0e-12}]
+    "8": [{chi_max: 256, svd_min: 1.0e-12}, {chi_max: 256, svd_min: 1.0e-8}, {chi_max: 64, svd_min: 1.0e-12},
+          {chi_max: 32, svd_min: 1.0e-12}, {chi_max: 16, svd_min: 1.0e-12}]
+  dt: 0.2
+  trotter_order: 4
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 24, mem_per_cpu: 4G, time: "24:00:00"}

@@ -1,0 +1,17 @@
+# Notebook 04a, Section 5: dense pure-state trajectories with the recipe R0 of notebooks 03 and 03b
+# (a meter on every site, omega_M uniform on [0, E_max - E0], gamma = 0.04 Delta_N, t_M = 30/J), N = 4.
+# Cost: about 0.044 s of CPU per collision, 600 collisions x 1000 trajectories: about 7 core-hours.
+run_name: 04a_dense_R0_N4
+job: dense_trajectories
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  N: 4
+  meter_sites: all
+  sampling: {gamma: 0.08538470430077816, splitting: uniform, coupling: isotropic_shared, omega_min: 0.0, omega_max: 10.11550661591936}
+  t_M: 30.0
+  n_collisions: 600
+  n_trajectories: 1000
+  trajectories_per_task: 50
+  seed: 40400
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 24, mem_per_cpu: 4G, time: "06:00:00"}

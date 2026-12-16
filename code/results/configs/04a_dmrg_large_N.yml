@@ -1,0 +1,13 @@
+# Notebook 04a, Section 1: reference quantities of the XYZ chain J_a = (J, 1.2J, 0.7J) at large N with DMRG:
+# the three lowest states (each orthogonal to the previous ones), their energy variances, and E_max (ground state of -H_S).
+# Decides whether E_1 - E_0 closes faster than 1/N (a quasi-degenerate doublet); N = 40 repeats the chi_max = 64 point of the
+# notebook. Cost: from about 20 minutes (N = 40) to a few hours (N = 100) per N.
+run_name: 04a_dmrg_large_N
+job: dmrg_references
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  N_values: [40, 60, 80, 100]
+  n_states: 3
+  dmrg: {chi_max: 128, svd_min: 1.0e-12, max_E_err: 1.0e-10, max_sweeps: 40}
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 4, mem_per_cpu: 8G, time: "24:00:00"}

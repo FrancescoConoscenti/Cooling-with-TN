@@ -1,0 +1,28 @@
+# Notebook 03c, Section 2: Trotter error of one collision of 20/J against N and dt (order 4), from all spins up (the
+# protocol, near the top of the spectrum) and from the Neel state up, down, up, ... (mid-spectrum), with gamma = 2 / t_M*(N) and the window [0, 6J] of the
+# recipe R1 (notebook 04a; t_M*(N) only sets gamma here). Reference: the dense evolution for N <= 8, TEBD with
+# dt = 0.05/J for N >= 10 (same chi_max = 256, svd_min = 1e-12). Cost: of order 10 core-hours, dominated by N = 20 from the Neel state.
+run_name: 03c_trotter
+job: trotter
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  meter_sites: all
+  recipe:
+    "4": {t_M: 20.0, gamma: 0.18181818181818182, omega_max: 6.0}
+    "6": {t_M: 20.0, gamma: 0.09523809523809523, omega_max: 6.0}
+    "8": {t_M: 20.0, gamma: 0.058823529411764705, omega_max: 6.0}
+    "10": {t_M: 20.0, gamma: 0.04081632653061224, omega_max: 6.0}
+    "12": {t_M: 20.0, gamma: 0.02702702702702703, omega_max: 6.0}
+    "16": {t_M: 20.0, gamma: 0.015267175572519083, omega_max: 6.0}
+    "20": {t_M: 20.0, gamma: 0.00966183574879227, omega_max: 6.0}
+  N_values: [4, 6, 8, 10, 12, 16, 20]
+  initial_states: [all_up, neel_z]
+  dts: [0.4, 0.2, 0.1]
+  dt_reference: 0.05
+  dense_max_N: 8
+  chi_max: 256
+  svd_min: 1.0e-12
+  trotter_order: 4
+  seed: 3301
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 14, mem_per_cpu: 4G, time: "24:00:00"}

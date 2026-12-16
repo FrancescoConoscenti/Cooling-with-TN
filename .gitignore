@@ -27,3 +27,6 @@ __pycache__/
 !data/**/*.log
 data/**/*.h5
 data/**/*.npz
+
+# Slurm logs of the cluster runs (code/results/cluster/submit.sh)
+logs/

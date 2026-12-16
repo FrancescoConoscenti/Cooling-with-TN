@@ -1,7 +1,7 @@
-"""Merged system + meter site of local dimension d = 4.
+"""Sites of the protocol chain: merged system + meter sites (d = 4) and qubit sites (d = 2).
 
-Each site of the chain carries one system qubit (Pauli operators sigma_a) and the
-meter qubit attached to it (Pauli operators tau_a). The local basis is the tensor
+A site with a meter carries one system qubit (Pauli operators sigma_a) and the meter
+qubit attached to it (Pauli operators tau_a). The local basis is the tensor
 product |s>_sys (x) |m>_meter in numpy ``kron`` order, with up = 0 and down = 1:
 
     index   label         system   meter
@@ -21,13 +21,19 @@ matrix K (see ``sampling.py`` for the ensembles of papers 1 and 2).
 
 Merging system qubit i and meter i into one site keeps a nearest-neighbour system
 Hamiltonian nearest-neighbour: all meter terms are on-site.
+
+A site without a meter (meters on the last k sites only, paper 2) is a plain qubit site
+(d = 2, tenpy's ``SpinHalfSite``: same Pauli names, up = 0). It is the merged site with
+its meter left out: a meter that is not coupled has no Hamiltonian and stays in |down>,
+so the state of the chain lies in the subspace where that meter is down. ``exact.py``
+keeps a meter qubit on every site; ``site_embedding`` maps a qubit site into its basis.
 """
 
 from __future__ import annotations
 
 import numpy as np
 from tenpy.linalg import np_conserved as npc
-from tenpy.networks.site import Site
+from tenpy.networks.site import Site, SpinHalfSite
 
 PAULI: dict[str, np.ndarray] = {
     "I": np.eye(2, dtype=complex),
@@ -39,6 +45,7 @@ AXES = ("X", "Y", "Z")  # index a = 0, 1, 2 of the coupling matrix K[a, b]
 UP, DOWN = 0, 1
 STATE_LABELS = ("up_up", "up_down", "down_up", "down_down")  # (system, meter)
 INITIAL_LABEL = "up_down"  # system spin up, meter in its ground state |down>
+QUBIT_INITIAL_LABEL = "up"  # system spin up on a qubit site (no meter)
 
 # Operator names. The system Paulis carry the names of tenpy's SpinHalfSite, so that a
 # system Hamiltonian written with these names acts identically on qubit and merged sites.
@@ -110,3 +117,39 @@ class MergedSite(Site):
 
     def __repr__(self) -> str:
         return "MergedSite()"
+
+
+def qubit_site() -> SpinHalfSite:
+    """tenpy site of a system qubit without a meter (d = 2): ``SpinHalfSite``, no conserved charges.
+
+    Its Paulis carry the names ``SYSTEM_OP_NAMES`` and its basis is (up, down), as the system
+    factor of ``MergedSite``. No charges: the random coupling directions break all symmetries.
+    """
+    return SpinHalfSite(conserve=None)
+
+
+def protocol_sites(N: int, meter_sites: tuple[int, ...]) -> list[Site]:
+    """Sites of the chain in MPS order: ``MergedSite`` (d = 4) where a meter is attached, ``qubit_site`` (d = 2) elsewhere."""
+    if len(set(meter_sites)) != len(meter_sites) or not all(0 <= j < N for j in meter_sites):
+        raise ValueError(f"invalid meter sites {meter_sites} for N = {N}")
+    return [MergedSite() if j in meter_sites else qubit_site() for j in range(N)]
+
+
+def initial_labels(site_list: list[Site]) -> list[str]:
+    """State labels of the initial product state: system spin up on every site, meter (if any) in |down>."""
+    return [INITIAL_LABEL if isinstance(s, MergedSite) else QUBIT_INITIAL_LABEL for s in site_list]
+
+
+def site_embedding(site: Site) -> np.ndarray:
+    """Isometry (4, d) from the local space of a site to the system (x) meter space of ``exact.py``.
+
+    Identity for a ``MergedSite``; |s> -> |s>_sys (x) |down>_meter for a qubit site (merged index 2 s + 1).
+    """
+    if isinstance(site, MergedSite):
+        return np.eye(4, dtype=complex)
+    if not isinstance(site, SpinHalfSite) or site.dim != 2:
+        raise ValueError(f"expected a MergedSite or a qubit site, got {site!r}")
+    E = np.zeros((4, 2), dtype=complex)
+    E[2 * UP + DOWN, UP] = 1.0
+    E[2 * DOWN + DOWN, DOWN] = 1.0
+    return E

@@ -21,6 +21,7 @@ for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
 import argparse
 import json
 import logging
+import multiprocessing
 import platform
 import subprocess
 import sys
@@ -116,7 +117,7 @@ def main() -> None:
     seeds = np.random.SeedSequence(cfg["seed"]).spawn(n_traj)
     energies = np.full((n_traj, n_coll + 1), np.nan)
     t0 = time.time()
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+    with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
         futures = {
             pool.submit(exact.pure_trajectory_energies, H, meter_sites, scfg, t_M, n_coll, s): k for k, s in enumerate(seeds)
         }

@@ -204,6 +204,33 @@ def stationary_populations(model: RateModel) -> np.ndarray:
     return p
 
 
+def sample_level_trajectories(model: RateModel, p0: np.ndarray, n_coll: int, n_traj: int, rng: np.random.Generator) -> np.ndarray:
+    """Level index after 0, 1, ..., n_coll collisions for n_traj independent jump processes, shape (n_traj, n_coll + 1).
+
+    Each process is the classical Markov chain of the rate model: the start level is drawn from p0,
+    and at every collision level B moves to level A with probability ``rates[A, B]`` (stays with
+    probability 1 - escape[B]). Its average over processes is ``evolve_populations``. As a model of
+    single pure-state trajectories it assumes that a trajectory is close to one energy level between
+    clicks (weak coupling, resolved lines); this is an approximation made here, to be checked
+    against trajectories of the full protocol.
+    """
+    if model.escape.max() > 1.0:
+        raise ValueError(f"escape probability per collision {model.escape.max():.3g} > 1: rate model not valid")
+    p0 = np.asarray(p0, dtype=float)
+    if p0.shape != model.energies.shape or abs(p0.sum() - 1.0) > 1e-9 or p0.min() < -1e-12:
+        raise ValueError("p0 must be a probability vector over the levels")
+    T = np.eye(model.energies.size) + model.generator  # T[A, B]: probability of B -> A, columns sum to one
+    C = np.cumsum(T, axis=0)
+    C[-1] = 1.0  # exact upper end of every column (rounding)
+    out = np.empty((n_traj, n_coll + 1), dtype=int)
+    c0 = np.cumsum(np.clip(p0, 0.0, None))
+    out[:, 0] = np.minimum(np.searchsorted(c0 / c0[-1], rng.random(n_traj), side="right"), p0.size - 1)
+    for n in range(n_coll):
+        u = rng.random(n_traj)
+        out[:, n + 1] = (u[:, None] >= C[:, out[:, n]].T).sum(axis=1)
+    return out
+
+
 def mean_excess_energy(model: RateModel, p: np.ndarray) -> np.ndarray:
     """sum_A p_A (E_A - E_0) for populations p of shape (..., L)."""
     return np.asarray(p) @ (model.energies - model.energies[0])

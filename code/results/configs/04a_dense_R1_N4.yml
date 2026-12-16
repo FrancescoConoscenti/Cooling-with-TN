@@ -1,0 +1,18 @@
+# Notebook 04a, Section 5: dense pure-state trajectories with the recipe R1 of notebook 04a, Section 4
+# (a meter on every site, omega_M uniform on [0, 6J], gamma = kappa / t_M with kappa = 2, t_M = t_M*(N)),
+# XYZ chain J_a = (J, 1.2J, 0.7J), N = 4, about 4 times the rate-model crossing time (70 collisions).
+# Cost: about 0.017 s of CPU per collision (measured), 300 collisions x 1000 trajectories: about 1.5 core-hours.
+run_name: 04a_dense_R1_N4
+job: dense_trajectories
+params:
+  model: {kind: heisenberg_chain, Jx: 1.0, Jy: 1.2, Jz: 0.7}
+  N: 4
+  meter_sites: all
+  sampling: {gamma: 0.18181818181818182, splitting: uniform, coupling: isotropic_shared, omega_min: 0.0, omega_max: 6.0}
+  t_M: 11.0
+  n_collisions: 300
+  n_trajectories: 1000
+  trajectories_per_task: 50
+  seed: 40401
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 24, mem_per_cpu: 4G, time: "06:00:00"}
