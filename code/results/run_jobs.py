@@ -24,6 +24,7 @@ for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
 import argparse
 import json
 import logging
+import multiprocessing
 import platform
 import sys
 import time
@@ -106,7 +107,7 @@ def main() -> None:
         " (resumed)" if args.resume else "",
     )
     t0 = time.time()
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+    with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
         futures = {pool.submit(timed_task, job, params, t): t for t in pending}
         for k, fut in enumerate(as_completed(futures), start=1):
             task = futures[fut]

@@ -143,6 +143,7 @@ def rate_model_run(p: dict, task: dict) -> dict:
 
 # ------------------------------------------------------------------------------------------ collision benchmark
 
+
 def initial_vectors(init: str, N: int) -> np.ndarray:
     """State of each system qubit, shape (N, 2) (up = 0), of the product initial states used in the runs:
     'all_up' (the protocol; 83% of the way up the spectrum of the XYZ chain, close to an eigenstate),
