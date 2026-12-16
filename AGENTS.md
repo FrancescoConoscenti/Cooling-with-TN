@@ -226,6 +226,8 @@ Decisions already taken:
 - Notebooks explain results physically; checks whose only purpose is agreement (with the reference
   implementation or with published values) belong in the tests, not in notebooks.
 - Longer, complete runs go in scripts in code/results/, with parameters from config, logging to a log file, and outputs in data/<run-name>/.
+- Every step of a run on the sheldon cluster (preparing resources, submitting, monitoring, fetching results) uses the
+  `slurm-sheldon` skill (`/slurm-sheldon:slurm-sheldon`), with the project's `code/results/cluster/submit.sh`.
 - Run `pixi run test` after any change to the package; do not trust new results if a limit test fails.
 - Never edit files in `data/` by hand.
 - Record every command used to produce a result in README.md.
