@@ -4,7 +4,8 @@ The jobs are defined in ``jobs.py`` (next to this script): each job lists its ta
 ``params`` section of the configuration and computes one task with package functions. Every
 finished task is written at once to ``data/<run_name>/tasks/<task_id>.npz`` (``cooling_tn.runs``),
 so a run stopped at the time limit of a cluster job keeps its finished tasks; ``--resume``
-continues it with the same configuration.
+continues it with the same configuration. A task that raises an exception is logged with its
+traceback and the other tasks go on; the run then ends with exit code 1.
 
 Usage (from the project root; on a cluster node, --workers = number of cores):
     python code/results/run_jobs.py --config code/results/configs/<name>.yml --workers 32
@@ -29,6 +30,7 @@ import platform
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import cooling_tn
@@ -108,11 +110,19 @@ def main() -> None:
         " (resumed)" if args.resume else "",
     )
     t0 = time.time()
+    failed = []
     with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
         futures = {pool.submit(timed_task, job, params, t): t for t in pending}
         for k, fut in enumerate(as_completed(futures), start=1):
             task = futures[fut]
-            result, cpu, wall = fut.result()  # an exception in a task stops the run (finished tasks stay on disk)
+            try:
+                result, cpu, wall = fut.result()
+            except BrokenProcessPool:  # a worker was killed (e.g. out of memory): no further task can run
+                raise
+            except Exception:  # log a failed task at once and keep saving the others; the run ends with an error
+                failed.append(task["task_id"])
+                log.exception("task %s FAILED (%d/%d)", task["task_id"], k, len(pending))
+                continue
             runs.save_task(run_dir, task, result | {"cpu_seconds": cpu, "wall_seconds": wall})
             log.info(
                 "task %s done (%d/%d): CPU %.0f s, wall %.0f s, elapsed %.0f s",
@@ -123,6 +133,11 @@ def main() -> None:
                 wall,
                 time.time() - t0,
             )
+    if failed:
+        log.error(
+            "run %s: %d of %d tasks failed (repeat them with --resume): %s", cfg["run_name"], len(failed), len(pending), failed
+        )
+        sys.exit(1)
     log.info("run %s complete: %d tasks in %s", cfg["run_name"], len(tasks), run_dir)
 
 

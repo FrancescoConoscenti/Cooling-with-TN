@@ -171,7 +171,8 @@ Decisions already taken:
   (the zero Schmidt values left by the reset are dropped); the average over outcomes of trajectories following one schedule equals the exact
   channel evolution of that schedule; trajectories with independent draws average to the averaged
   map (N = 2, quasi-Monte Carlo map); product initial states (`protocol.product_state_N`) and
-  trajectories from them (`exact.pure_trajectory`, `protocol.run_trajectory_from`) agree collision by collision.
+  trajectories from them (`exact.pure_trajectory`, `protocol.run_trajectory_from`) agree collision by collision; TEBD runs at N = 20
+  (above TeNPy's default limit of 18 sites per ring).
 - (i) slow, run with `pixi run test-slow` (about 45 min on one core): TEBD trajectories reproduce,
   within statistical errors, the mean energy of the reference implementation's procedure (N = 3,
   first 10 collisions, against 2000 dense schedules) and the dense N = 4 weak-coupling cascade of

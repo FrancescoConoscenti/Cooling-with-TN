@@ -980,6 +980,18 @@ def test_trajectory_average_equals_averaged_map():
     assert np.all(np.abs(mean - np.array(E_map)) <= 5 * se + 1e-12)
 
 
+def test_tebd_runs_on_20_sites():
+    """(h) TEBD accepts chains longer than 18 sites (TeNPy's default limit of sites per ring, meant for cylinders):
+    one short collision at N = 20 with negligible gamma conserves <H_S> and leaves the meters down."""
+    N = 20
+    H = models.heisenberg_chain(N, 1.0, 1.2, 0.7)
+    scfg = sampling.SamplingConfig(gamma=1e-9, splitting="uniform", coupling="isotropic_shared", omega_min=0.0, omega_max=6.0)
+    cfg = _protocol_config(H, scfg, tuple(range(N)), 0.2, 1, 1, dt=0.05, order=4)
+    out = protocol.run_trajectory(cfg, np.random.default_rng(71), None, None, False)
+    assert abs(out["energy"][-1] - out["energy"][0]) < 1e-5
+    assert np.max(np.abs(out["p_up"])) < 1e-10
+
+
 @pytest.mark.slow
 def test_tebd_reproduces_reference_implementation():
     """(i) TEBD trajectories reproduce the mean energy of the procedure of the reference implementation

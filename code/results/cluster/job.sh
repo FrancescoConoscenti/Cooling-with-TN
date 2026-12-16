@@ -4,6 +4,8 @@
 # run_jobs.py (resumed automatically if its run folder already exists); one with a 'notebook' key executes that notebook.
 set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
+# ~/.cache is a dangling symlink on the compute nodes, where pixi then fails; give it a cache folder in /tmp
+export PIXI_CACHE_DIR="/tmp/pixi-cache-$USER-$SLURM_JOB_ID"
 config="$1"
 kind=$(pixi run python -c "import sys, yaml; c = yaml.safe_load(open(sys.argv[1])); print('job' if 'job' in c else 'notebook')" "$config")
 name=$(pixi run python -c "import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))['run_name'])" "$config")

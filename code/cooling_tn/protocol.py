@@ -220,6 +220,8 @@ def evolve_collision(psi: MPS, H: SpinHamiltonian, cfg: ProtocolConfig, omega_M:
         "dt": cfg.dt,
         "N_steps": cfg.n_steps,
         "trunc_params": {"chi_max": cfg.chi_max, "svd_min": cfg.svd_min},
+        # TrivialLattice counts the whole chain as one ring; TeNPy's limit of 18 sites per ring is meant for 2D cylinders
+        "max_N_sites_per_ring": H.N,
     }
     eng = tebd.TEBDEngine(psi, model, options)
     eng.run()
