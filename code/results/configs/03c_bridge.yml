@@ -23,4 +23,4 @@ params:
   dt: 0.2
   trotter_order: 4
 # Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
-slurm: {cpus: 32, mem_per_cpu: 3G, time: "24:00:00"}
+slurm: {cpus: 24, mem_per_cpu: 4G, time: "24:00:00"}
