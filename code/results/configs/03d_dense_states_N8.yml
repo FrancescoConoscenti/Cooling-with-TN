@@ -12,3 +12,5 @@ params:
   n_collisions: {"8": 800}
   seeds: {"8": [3881, 3882, 3883, 3884]}
   initial_states: [all_up, x_polarized, neel_z]
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 12, mem_per_cpu: 3G, time: "24:00:00"}

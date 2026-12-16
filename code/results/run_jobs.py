@@ -68,7 +68,8 @@ def main() -> None:
     run_dir = args.data_dir / cfg["run_name"]
     if args.resume:
         stored = json.loads((run_dir / "params.json").read_text())
-        if stored["config"] != cfg:
+        physics = lambda c: {k: v for k, v in c.items() if k != "slurm"}  # noqa: E731  (cluster resources may change)
+        if physics(stored["config"]) != physics(cfg):
             raise ValueError(f"--resume with a configuration that differs from {run_dir / 'params.json'}")
     else:
         run_dir.mkdir(parents=True, exist_ok=False)  # never overwrite an existing run

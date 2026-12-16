@@ -14,3 +14,5 @@ params:
        sampling: {gamma: 0.04081632653061224, splitting: uniform, coupling: isotropic_shared, omega_min: 0.0, omega_max: 6.0}}
     - {name: N10_R0, N: 10, meter_sites: all, t_M: 30.0,
        sampling: {gamma: 0.038901732574564106, splitting: uniform, coupling: isotropic_shared, omega_min: 0.0, omega_max: 27.700975981746105}}
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 2, mem_per_cpu: 8G, time: "04:00:00"}

@@ -216,6 +216,8 @@ Decisions already taken:
   trajectories for one configuration, written to `data/<run_name>/` (refuses to overwrite).
 - `pixi run jobs --config code/results/configs/<name>.yml --workers <cores> [--resume]`: any cluster run
   (`run_jobs.py`), written to `data/<run_name>/` (refuses to overwrite unless resumed with the same config).
+- `bash code/results/cluster/submit.sh <run> ... | all [--dry-run first]`: submit cluster runs to Slurm, each with
+  the resources of the `slurm` section of its config (all Slurm files in `code/results/cluster/`; logs in `logs/slurm/`).
 
 ## Rules
 

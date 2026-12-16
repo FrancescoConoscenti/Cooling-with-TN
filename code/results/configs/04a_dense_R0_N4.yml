@@ -13,3 +13,5 @@ params:
   n_trajectories: 1000
   trajectories_per_task: 50
   seed: 40400
+# Cluster resources (code/results/cluster/submit.sh); not part of the physics, may be changed for a resumed run.
+slurm: {cpus: 32, mem_per_cpu: 2G, time: "06:00:00"}

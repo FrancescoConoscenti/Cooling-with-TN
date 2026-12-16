@@ -80,16 +80,22 @@ For each result: the exact command and the data folder it came from.
 
 ### Cluster runs
 
-Every run is described by its configuration in `code/results/configs/` and started from the project root with
+Every run is described by its configuration in `code/results/configs/`, including the cluster resources it needs
+(section `slurm`: cores, memory per core, time; not part of the physics). All Slurm files are in `code/results/cluster/`,
+and one script submits any runs, each with its own resources:
 
 ```bash
-pixi run jobs --config code/results/configs/<run>.yml --workers <cores>
+bash code/results/cluster/submit.sh 04a_dense_R1_N6 03c_bridge   # the named runs
+bash code/results/cluster/submit.sh all                          # every configuration with a slurm section
+bash code/results/cluster/submit.sh --dry-run all                # print the sbatch commands only
 ```
 
-(`python code/results/run_jobs.py ...` outside pixi). Each finished task is written at once to `data/<run>/tasks/`, so a run
-stopped by the time limit of a cluster job keeps its tasks; add `--resume` to continue it with the same configuration. The
-`*.npz` task files are not tracked in git (see `data/README.md`): copy `data/<run>/` back from the cluster before executing
-the notebooks. Rough costs (measured per collision here, extrapolated):
+Each job runs `code/results/cluster/job.sh`: `pixi run jobs ...` for a run of `run_jobs.py` (resumed automatically if
+`data/<run>/` exists, e.g. after a time limit), or the whole notebook for `03b_notebook`. Slurm logs go to
+`logs/slurm/<run>-<jobid>.out` (not tracked). Each finished task is written at once to `data/<run>/tasks/`; the
+`*.npz` task files are not tracked in git (see `data/README.md`): copy `data/<run>/` back from the cluster before
+executing the notebooks. To change the resources of a run, edit its `slurm` section and submit again. Rough costs
+(measured per collision here, extrapolated):
 
 | run | notebook | what | CPU (rough) | longest task |
 |---|---|---|---|---|
@@ -101,3 +107,4 @@ the notebooks. Rough costs (measured per collision here, extrapolated):
 | `03c_trotter` | 03c | Trotter error, N = 4-20 | about 10 core-hours | several hours (N = 20, Neel) |
 | `03d_dense_states_N8` | 03d | 12 exact trajectories at N = 8, states kept | about 90 core-hours | about 7.5 hours |
 | `03d_mps_truncated` | 03d | truncated TEBD trajectories, N = 6 and 8 | about 120 core-hours | about 5 hours |
+| `03b_notebook` | 03b | the whole notebook (Section 3: MPO against trajectories, N = 3-6) | about 15 hours on 16 cores | the whole run |
