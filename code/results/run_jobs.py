@@ -20,7 +20,9 @@ Writes data/<run_name>/ with
 import os
 
 for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-    os.environ.setdefault(_var, "1")  # one thread per worker process; parallelism comes from the workers
+    # one thread per worker process; parallelism comes from the workers. Assigned, not setdefault: the cluster
+    # pre-sets these variables to the job's core count, which gave every worker as many BLAS threads as cores.
+    os.environ[_var] = "1"
 
 import argparse
 import json

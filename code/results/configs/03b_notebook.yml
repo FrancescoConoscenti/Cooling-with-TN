@@ -2,4 +2,4 @@
 # because the MPO and the purification are defined only in the notebook (decision of the user). About 15 hours on 16 cores.
 run_name: 03b_notebook
 notebook: code/simulations/03b_mixed_state_representations.ipynb
-slurm: {cpus: 16, mem_per_cpu: 4G, time: "24:00:00"}
+slurm: {cpus: 16, mem_per_cpu: 4G, time: "72:00:00"}
