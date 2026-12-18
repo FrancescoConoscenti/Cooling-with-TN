@@ -16,7 +16,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 from cooling_tn import exact, models, protocol, rates, reference, sampling, sites
+from tenpy.algorithms import tebd
 from tenpy.algorithms.exact_diag import ExactDiag
+from tenpy.models.lattice import Chain, TrivialLattice
 
 
 def random_state(rng, dim):
@@ -162,6 +164,47 @@ def test_tenpy_collision_model_equals_dense(H, meter_sites, coupling):
     P = _chain_in_register(H.N, meter_sites)
     np.testing.assert_allclose(ed.full_H.to_ndarray(), P.conj().T @ dense @ P, rtol=0, atol=1e-13)
     np.testing.assert_allclose(dense @ P - P @ (P.conj().T @ dense @ P), 0, rtol=0, atol=1e-13)
+
+
+class _OneCellCollisionModel(protocol.CollisionChainModel):
+    """protocol.CollisionChainModel on a one-cell TrivialLattice, the lattice of the protocol chain with meters on
+    some sites only; used to compare it with the Chain that protocol_lattice returns for a meter on every site."""
+
+    def init_lattice(self, model_params):
+        site_list = sites.protocol_sites(model_params["hamiltonian"].N, tuple(model_params["meter_sites"]))
+        return TrivialLattice(site_list, bc="open", bc_MPS="finite")
+
+
+def test_all_meter_chain_equals_one_cell_lattice():
+    """(a) With a meter on every site the protocol chain is a tenpy Chain, otherwise a one-cell TrivialLattice
+    (models.protocol_lattice). The two differ only in tenpy's lattice labels: for the collision Hamiltonian of the
+    N = 4 XYZ chain with a meter on every site, both lattices give the same sites, the same bond Hamiltonians and
+    MPO (exact), and the same state after TEBD (order 2, dt = 0.1/J, 20 steps, no truncation), within rounding."""
+    H = models.heisenberg_chain(4, 1.0, 1.2, 0.7)
+    meter_sites = (0, 1, 2, 3)
+    assert isinstance(models.protocol_lattice(4, meter_sites), Chain)
+    assert isinstance(models.protocol_lattice(4, (3,)), TrivialLattice)
+    rng = np.random.default_rng(8)
+    cfg = sampling.SamplingConfig(gamma=0.7, splitting="uniform", coupling="isotropic_independent", omega_min=0.0, omega_max=5.0)
+    omega, K = sampling.draw_reset(rng, cfg, len(meter_sites))
+    params = {"hamiltonian": H, "meter_sites": meter_sites, "omega_M": omega, "K": K}
+    m_chain, m_cell = protocol.CollisionChainModel(params), _OneCellCollisionModel(params)
+    assert isinstance(m_chain.lat, Chain) and isinstance(m_cell.lat, TrivialLattice)
+    assert [s.dim for s in m_chain.lat.mps_sites()] == [s.dim for s in m_cell.lat.mps_sites()] == [4] * 4
+    for i in range(1, H.N):  # H_bond[i] acts on sites (i-1, i); H_bond[0] is None for a finite chain
+        np.testing.assert_array_equal(m_chain.H_bond[i].to_ndarray(), m_cell.H_bond[i].to_ndarray())
+    eds = [ExactDiag(m) for m in (m_chain, m_cell)]
+    for ed in eds:
+        ed.build_full_H_from_mpo()
+    np.testing.assert_array_equal(eds[0].full_H.to_ndarray(), eds[1].full_H.to_ndarray())
+    options = {"order": 2, "dt": 0.1, "N_steps": 20, "trunc_params": {"chi_max": 256, "svd_min": 1e-14}}
+    vectors = []
+    for m in (m_chain, m_cell):
+        psi = protocol.initial_state(m)
+        tebd.TEBDEngine(psi, m, options).run()
+        vectors.append(protocol.mps_to_vector(psi))
+    np.testing.assert_allclose(vectors[0], vectors[1], rtol=0, atol=1e-13)
+    assert np.linalg.norm(vectors[0] - protocol.mps_to_vector(protocol.initial_state(m_chain))) > 0.1  # the state did evolve
 
 
 def test_embedded_ground_state_and_dense_vector():

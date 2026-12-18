@@ -2,6 +2,8 @@
 
 The chain (``models.protocol_lattice``) has a merged system + meter site (d = 4) on every site
 with a meter and a plain qubit site (d = 2) on every site without one (``sites.protocol_sites``).
+It is a tenpy ``Chain`` when every site has a meter and a one-cell ``TrivialLattice`` otherwise; the
+code below uses MPS indices only, so both give the same MPS and the same TEBD.
 
 One trajectory (paper 1, Sec. III C; paper 2, Sec. II), with a pure-state MPS:
 
@@ -133,7 +135,8 @@ def single_site_hamiltonian(H: SpinHamiltonian, omega_M: float, K: np.ndarray) -
 
 
 def _initial_state_lat(lat: Lattice) -> MPS:
-    return MPS.from_lat_product_state(lat, [initial_labels(lat.mps_sites())])
+    site_list = lat.mps_sites()  # MPS order; the lattice shape (Chain or one-cell TrivialLattice) is not used
+    return MPS.from_product_state(site_list, initial_labels(site_list), bc="finite", unit_cell_width=lat.mps_unit_cell_width)
 
 
 def initial_state(model: MergedChainModel) -> MPS:
@@ -162,7 +165,7 @@ def product_state_N(N: int, meter_sites: tuple[int, ...], system_states: np.ndar
     for j, site in enumerate(lat.mps_sites()):
         E = site_embedding(qubit_site()) if isinstance(site, MergedSite) else np.eye(2)  # |s> -> |s>|down> on a merged site
         local.append(E @ v[j])
-    return MPS.from_lat_product_state(lat, [local], dtype=complex)
+    return MPS.from_product_state(lat.mps_sites(), local, bc="finite", dtype=complex, unit_cell_width=lat.mps_unit_cell_width)
 
 
 def embed_system_mps(psi_S: MPS, meter_sites: tuple[int, ...]) -> MPS:

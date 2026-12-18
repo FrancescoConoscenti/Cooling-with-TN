@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tenpy.models.lattice import TrivialLattice
+from tenpy.models.lattice import Chain, TrivialLattice
 from tenpy.models.model import CouplingMPOModel, NearestNeighborModel
 
 from .sites import SYSTEM_OP_NAMES, protocol_sites, qubit_site
@@ -159,13 +159,21 @@ class QubitChainModel(_PauliTermChainModel):
         return qubit_site()
 
 
-def protocol_lattice(N: int, meter_sites: tuple[int, ...]) -> TrivialLattice:
+def protocol_lattice(N: int, meter_sites: tuple[int, ...]) -> Chain | TrivialLattice:
     """Open chain (finite MPS) of the cooling protocol: ``sites.protocol_sites(N, meter_sites)``.
 
-    The sites differ from one position to the next (d = 4 with a meter, d = 2 without), so the
-    lattice is a single unit cell of N sites; the terms are added by MPS index, as on a chain.
+    With a meter on every site all sites are merged sites (d = 4) and the lattice is a tenpy ``Chain``
+    (N unit cells of one site). Otherwise the sites differ from one position to the next (d = 4 with a
+    meter, d = 2 without); a ``Chain`` repeats one site, so the lattice is then a ``TrivialLattice``: a
+    single unit cell holding all N sites. The two differ only in tenpy's lattice labels (unit cell and
+    position of each site); the MPS, its tensors and TEBD are the same. All package code therefore works
+    with MPS indices (terms added by index, states built from ``lat.mps_sites()``), never with the
+    lattice geometry (``pairs``, positions, ``mps2lat``), which differs between the two.
     """
-    return TrivialLattice(protocol_sites(N, meter_sites), bc="open", bc_MPS="finite")
+    site_list = protocol_sites(N, meter_sites)  # also checks meter_sites
+    if len(meter_sites) == N:  # a meter on every site: all sites are merged sites
+        return Chain(N, site_list[0], bc="open", bc_MPS="finite")
+    return TrivialLattice(site_list, bc="open", bc_MPS="finite")
 
 
 class MergedChainModel(_PauliTermChainModel):

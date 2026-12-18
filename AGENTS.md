@@ -57,6 +57,10 @@ Decisions already taken:
   a meter (e.g. meters on the last k sites, paper 2) is a plain qubit site, d = 2
   (`sites.protocol_sites`): a meter that is never coupled stays in |down> and is left out of
   the MPS; `exact.py` keeps a meter on every site and `protocol.mps_to_vector` puts it in |down>.
+  The tenpy lattice (`models.protocol_lattice`) is a `Chain` when every site has a meter and a
+  one-cell `TrivialLattice` otherwise (sites differ); only the lattice labels differ, so package
+  code uses MPS indices only (terms by index, states from `lat.mps_sites()`), never the lattice
+  geometry (`pairs`, positions, `mps2lat`).
 - Pure-state MPS quantum trajectories are the default. The meter reset is unravelled as:
   measure tau_z with the Born rule, apply tau_x if the outcome is up (on-site, does not
   raise the bond dimension).
@@ -139,7 +143,9 @@ Decisions already taken:
   meter): same Pauli names, up = 0, embedded as |s>|down>; tenpy merged model and collision
   model equal the dense H_S (x) 1_M and H_tot, with meters on every site or on some sites (then
   restricted to the uncoupled meters in |down>, a subspace they do not leave); initial state;
-  embedded ground state; square-lattice bonds (3 x 2 has 7 bonds,
+  embedded ground state; with a meter on every site the chain is a tenpy Chain and gives the same
+  bond Hamiltonians, MPO and TEBD state as the one-cell TrivialLattice used for mixed sites;
+  square-lattice bonds (3 x 2 has 7 bonds,
   Ly = 1 is the chain) and heisenberg_lattice on chain bonds equals heisenberg_chain.
 - (b) omega_M samples non-negative and bounded; same seed gives identical draws; isotropic
   directions and quadrature have the moments of the uniform sphere; 'isotropic_shared' gives
